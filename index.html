@@ -542,7 +542,7 @@ details.setbox > .sets{padding-top:10px}
 
   // ---------- storage (localStorage only) ----------
   // 저장 형식: localStorage['vocab-days-v1'] = JSON 문자열 { days:[...] } 
-  const APP_VER = '2026.11.29-tier';
+  const APP_VER = '2026.11.29-tier2';
   const LKEY = 'vocab-days-v1', BKEY = 'vocab-last-backup';
   let storageOk = true;
 
@@ -1504,7 +1504,7 @@ details.setbox > .sets{padding-top:10px}
     const nDistract = Math.max(1, (+setup.nopt || 4) - 1);
     quiz = {
       items: items.map(w0 => {
-        const w = { ...w0, w: bare(w0.w) };
+        const w = { ...w0, w: bare(w0.w), tw: w0.tw || w0.w };   // tw: 빈출 표시가 붙은 원래 표기(채점 후에만 보임)
         const dir = setup.dir === 'mix' ? (Math.random() < .5 ? 'en' : 'ko') : setup.dir;
         let options = null, optSrc = null;
         if (setup.type === 'mc') {
@@ -1523,7 +1523,7 @@ details.setbox > .sets{padding-top:10px}
           // 보기마다 원래 단어를 함께 기억(오답을 골랐을 때 그 보기의 짝을 보여주려고)
           const pairs = shuffle([w, ...distract]);
           options = pairs.map(x => key === 'w' ? bare(x.w) : x[key]);
-          optSrc = pairs.map(x => ({ id: x.id, w: bare(x.w), m: x.m }));
+          optSrc = pairs.map(x => ({ id: x.id, w: bare(x.w), tw: x.tw || x.w, m: x.m }));
         }
         return { w, dir, options, optSrc, answer: null, correct: null };
       }),
@@ -1596,8 +1596,8 @@ details.setbox > .sets{padding-top:10px}
         const src = it.optSrc && it.optSrc[k];
         // 결과가 나오면 짝 옆에 그 단어의 체크(✓)·집중(★) 표시도 보여준다(저장된 최신 상태 기준)
         const badges = answered && src && src.id ? `${isChecked(src.id) ? '<span class="obadge ck" title="체크">✓</span>' : ''}${isFocus(src.id) ? '<span class="obadge st" title="집중">★</span>' : ''}` : '';
-        const pair = src ? `<span class="opair ${answered ? '' : 'veil'}" ${answered ? '' : 'aria-hidden="true"'}>${esc(it.dir === 'ko' ? src.m : src.w)}${badges}</span>` : '';
-        return `<button class="${cls}" data-o="${k}" ${answered ? 'disabled' : ''}><span class="k">${k + 1}</span><span class="otext"><span>${esc(o)}</span>${pair}</span></button>`;
+        const pair = src ? `<span class="opair ${answered ? '' : 'veil'}" ${answered ? '' : 'aria-hidden="true"'}>${esc(it.dir === 'ko' ? src.m : src.tw || src.w)}${badges}</span>` : '';
+        return `<button class="${cls}" data-o="${k}" ${answered ? 'disabled' : ''}><span class="k">${k + 1}</span><span class="otext"><span>${esc(answered && it.dir === 'ko' && src ? src.tw : o)}</span>${pair}</span></button>`;
       }).join('')}</div>`;
     } else {
       body = `<form class="answerrow" id="tf" autocomplete="off"><input type="text" id="ta" placeholder="${it.dir === 'ko' ? '영어 단어를 입력' : '뜻을 입력'}" ${answered ? 'disabled' : ''} value="${answered ? esc(it.answer) : ''}" autocapitalize="off" spellcheck="false"><button class="btn primary" type="submit" ${answered ? 'disabled' : ''}>확인</button></form>`;
@@ -1611,8 +1611,8 @@ details.setbox > .sets{padding-top:10px}
       // 직접 입력: 가장 긴 '오답' 모양을 투명하게 깔아 두고 그 위에 실제 내용을 겹친다 → 높이 고정
       const ghost = `<div class="fb no ghost" aria-hidden="true"><span><b>오답</b> <span class="ans">정답: ${esc(right)}</span></span><button class="btn sm" tabindex="-1">맞은 걸로 처리</button></div>`;
       const real = !answered ? '<div class="fb idle"><span class="ans">답을 입력하고 확인을 누르세요</span></div>'
-        : it.correct ? `<div class="fb ok"><b>정답</b><span class="ans">${esc(it.w.w)} · ${esc(it.w.m)}</span></div>`
-        : `<div class="fb no"><span><b>오답</b> <span class="ans">정답: ${esc(right)}</span></span><button class="btn sm" id="override">맞은 걸로 처리</button></div>`;
+        : it.correct ? `<div class="fb ok"><b>정답</b><span class="ans">${esc(it.w.tw || it.w.w)} · ${esc(it.w.m)}</span></div>`
+        : `<div class="fb no"><span><b>오답</b> <span class="ans">정답: ${esc(it.dir === 'ko' ? it.w.tw || right : right)}</span></span><button class="btn sm" id="override">맞은 걸로 처리</button></div>`;
       fb = `<div class="fbslot">${ghost}${real}</div>`;
     }
     const exw = findWord(it.w.id)?.word, exb = exw && exw.ex ? exBlocks(exw.ex) : [];
@@ -1622,7 +1622,7 @@ details.setbox > .sets{padding-top:10px}
       ${(() => { const nt = days.find(d => d.id === it.w.dayId)?.note; return nt ? `<div class="qnote">${esc(nt)}</div>` : ''; })()}
       <div class="qtop"><span class="num">${quiz.i + 1} / ${total}</span><span class="sub">${quiz.chunk ? `구간 ${quiz.chunk.ci + 1}/${quiz.chunk.parts.length} · ${quiz.chunk.round}회째` : esc(it.w.day)}</span><span class="grow"></span><button type="button" class="qchk" data-chk="${it.w.id}" aria-pressed="${isChecked(it.w.id)}" title="이 단어 체크(숙지)"><span class="box">${CHK}</span>체크</button><button type="button" class="qchk qstar" data-star="${it.w.id}" aria-pressed="${isFocus(it.w.id)}" title="이 단어 집중"><span class="box">${STAR}</span>집중</button><button class="ghost" id="quit">그만하기</button></div>
       <div class="bar"><i style="width:${(quiz.i + (answered ? 1 : 0)) / total * 100}%"></i></div>
-      <div class="prompt"><span class="dir">${it.dir === 'ko' ? '영어 단어는?' : it.dir === 'listen' ? '듣고 뜻을 고르세요' : '뜻은?'}</span><span class="q ${it.dir === 'ko' ? 'ko' : ''}">${hideQ ? '· · ·' : esc(q)}</span>${TTS.ok ? `<button class="spk" id="qSay" aria-label="문제 듣기" title="듣기">${SPK}</button>` : ''}</div>${qex}
+      <div class="prompt"><span class="dir">${it.dir === 'ko' ? '영어 단어는?' : it.dir === 'listen' ? '듣고 뜻을 고르세요' : '뜻은?'}</span><span class="q ${it.dir === 'ko' ? 'ko' : ''}">${hideQ ? '· · ·' : esc(answered && it.dir !== 'ko' ? it.w.tw || q : q)}</span>${TTS.ok ? `<button class="spk" id="qSay" aria-label="문제 듣기" title="듣기">${SPK}</button>` : ''}</div>${qex}
       ${body}${fb}
       <div class="qfoot"><button class="btn" id="prev" type="button" ${quiz.i > 0 ? '' : 'disabled'}>이전</button><span class="hint">${reviewing ? '<span class="qback">이미 푼 문제예요</span>' : `${it.options ? `숫자키 1–${it.options.length}로 선택, ` : ''}Enter로 다음`}</span><button class="btn primary" id="next" ${answered ? '' : 'hidden'}>${quiz.i < total - 1 ? '다음' : '결과 보기'}</button></div>
     </section>`;
@@ -1676,7 +1676,7 @@ details.setbox > .sets{padding-top:10px}
         <button class="btn" id="again">${quiz.mixPool ? '같은 20개 다시' : '같은 범위 다시'}</button>
         ${quiz.mixPool ? '<button class="btn" id="toMix">랜덤 목록으로</button>' : '<button class="btn" id="toSetup">설정 바꾸기</button>'}
       </div>
-      ${wrong.length ? `<div class="field"><div class="listhead"><span class="label">틀린 단어</span><span class="resbtns"><button class="btn sm" id="checkWrong">모두 체크</button><button class="btn sm" id="focusWrong">★ 모두 집중</button></span></div><div class="list wronglist">${wrong.map(x => `<div class="row">${marks(x.w.id, x.w.w)}<span class="w">${esc(x.w.w)}</span><span class="m">${esc(x.w.m)}</span><span class="sub tag">${TTS.ok ? `<button class="spk" data-rs="${esc(x.w.w)}" aria-label="${esc(x.w.w)} 듣기">${SPK}</button>` : ''}${esc(x.w.day)}</span></div>`).join('')}</div></div>` : (items.length ? `<div class="fb ok"><b>전부 맞혔어요</b></div>` : '')}
+      ${wrong.length ? `<div class="field"><div class="listhead"><span class="label">틀린 단어</span><span class="resbtns"><button class="btn sm" id="checkWrong">모두 체크</button><button class="btn sm" id="focusWrong">★ 모두 집중</button></span></div><div class="list wronglist">${wrong.map(x => `<div class="row">${marks(x.w.id, x.w.w)}<span class="w">${esc(x.w.tw || x.w.w)}</span><span class="m">${esc(x.w.m)}</span><span class="sub tag">${TTS.ok ? `<button class="spk" data-rs="${esc(x.w.w)}" aria-label="${esc(x.w.w)} 듣기">${SPK}</button>` : ''}${esc(x.w.day)}</span></div>`).join('')}</div></div>` : (items.length ? `<div class="fb ok"><b>전부 맞혔어요</b></div>` : '')}
     </section>`;
     $('#retryWrong') && ($('#retryWrong').onclick = () => { const mp = quiz.mixPool; startQuiz(wrong.map(x => x.w), true); if (mp) quiz.mixPool = mp; });
     $('#again').onclick = () => { const mp = quiz.mixPool; if (mp) { startQuiz(mp, true); quiz.mixPool = mp; } else startQuiz(poolFor(setup.sel)); };
