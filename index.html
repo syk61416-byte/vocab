@@ -517,6 +517,9 @@ details.setbox > .sets{padding-top:10px}
   const app = $('#app');
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  // 단어 앞 빈출 표시(◆ 최빈출, ◇ 빈출)는 읽기·채점·문제 보기에서 뺀다
+  const TIER_RE = /^\s*[◆◇]\s*/;
+  const bare = s => String(s).replace(TIER_RE, '');
   const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const coerce = raw => raw === 'true' ? true : raw === 'false' ? false : (raw !== '' && !isNaN(+raw)) ? +raw : raw;
   // 한 줄짜리 설정: 라벨 + 모든 선택지가 보이는 세그먼트
@@ -539,7 +542,7 @@ details.setbox > .sets{padding-top:10px}
 
   // ---------- storage (localStorage only) ----------
   // 저장 형식: localStorage['vocab-days-v1'] = JSON 문자열 { days:[...] } 
-  const APP_VER = '2026.11.28-mix20';
+  const APP_VER = '2026.11.29-tier';
   const LKEY = 'vocab-days-v1', BKEY = 'vocab-last-backup';
   let storageOk = true;
 
@@ -834,7 +837,7 @@ details.setbox > .sets{padding-top:10px}
   function speechChunks(text) {
     // 한글 뜻의 ~ 는 '뭐뭐'로 바꿔 읽는다(뒤 조사와 붙여서: ~에서 → 뭐뭐에서). 영어 쪽 ~ 는 건너뛴다
     const ko = /[\uAC00-\uD7A3]/.test(String(text));
-    const t = String(text).replace(/[~～∼]\s*/g, ko && ttsOpt.tilde === 'say' ? '뭐뭐' : ' ').replace(/\s*\/\s*/g, ', ').replace(/\s{2,}/g, ' ').trim();
+    const t = String(text).replace(/[◆◇]\s*/g, '').replace(/[~～∼]\s*/g, ko && ttsOpt.tilde === 'say' ? '뭐뭐' : ' ').replace(/\s*\/\s*/g, ', ').replace(/\s{2,}/g, ' ').trim();
     const parts = t.split(/\s*[,;，、\n]\s*/).map(x => x.trim()).filter(Boolean);
     return parts.length ? parts : [t];
   }
@@ -1386,7 +1389,7 @@ details.setbox > .sets{padding-top:10px}
   // ---------- 전부 써보기(회상 테스트) ----------
   // 단어 칸에서 '영어 표제어'만 뽑는다: 취소선 글자·앞의 *·괄호 설명·한글 뜻·O to V 같은 자리표시 제거
   function headOf(text) {
-    let t = String(text).replace(/.\u0336/g, '').replace(/^\s*\*+/, '').replace(/\([^)]*\)/g, ' ');
+    let t = bare(text).replace(/.\u0336/g, '').replace(/^\s*\*+/, '').replace(/\([^)]*\)/g, ' ');
     const m = t.match(/^[\sA-Za-z'’\-.\/]*/);
     t = (m ? m[0] : '').replace(/\s+/g, ' ').trim();
     t = t.replace(/(\s+(O|A|B|sb|sth))?(\s+to\s+V)?$/i, '').replace(/\s+(O|A|B)$/, '').trim();
@@ -1490,7 +1493,7 @@ details.setbox > .sets{padding-top:10px}
     if (!a || !b || a === b) return 0;
     return dice(a, b);
   }
-  const wordSim = (x, y) => Math.max(engSim(x.w, y.w), korSim(x.m, y.m) * 0.9);
+  const wordSim = (x, y) => Math.max(engSim(bare(x.w), bare(y.w)), korSim(x.m, y.m) * 0.9);
 
   // ---------- quiz ----------
   function startQuiz(pool, limitAll, chunk) {
@@ -1500,7 +1503,8 @@ details.setbox > .sets{padding-top:10px}
     const byDay = new Map(days.map(d => [d.id, d.words]));
     const nDistract = Math.max(1, (+setup.nopt || 4) - 1);
     quiz = {
-      items: items.map(w => {
+      items: items.map(w0 => {
+        const w = { ...w0, w: bare(w0.w) };
         const dir = setup.dir === 'mix' ? (Math.random() < .5 ? 'en' : 'ko') : setup.dir;
         let options = null, optSrc = null;
         if (setup.type === 'mc') {
@@ -1512,14 +1516,14 @@ details.setbox > .sets{padding-top:10px}
           if (setup.pick === 'similar') {
             // 헷갈리게: 영어 철자가 비슷하거나(앞뒤 글자·글자쌍 겹침) 한글 뜻이 겹치는 순으로. 약간의 무작위로 매번 조금씩 다르게
             const sc = new Map(cands.map(x => [x, wordSim(w, x) + Math.random() * 0.08]));
-            cands = cands.filter(x => x !== w && x.id !== w.id).sort((a, b) => sc.get(b) - sc.get(a));
+            cands = cands.filter(x => x.id !== w.id).sort((a, b) => sc.get(b) - sc.get(a));
           }
           // 뜻→단어 문제에서 뜻이 똑같은 단어(predict·foresee 등)는 정답이 둘이 되므로 오답 보기에서 뺀다
           for (const x of cands) { if (key === 'w' && norm(x.m) === norm(w.m)) continue; const k = norm(x[key]); if (!seen.has(k)) { seen.add(k); distract.push(x); } if (distract.length >= nDistract) break; }
           // 보기마다 원래 단어를 함께 기억(오답을 골랐을 때 그 보기의 짝을 보여주려고)
           const pairs = shuffle([w, ...distract]);
-          options = pairs.map(x => x[key]);
-          optSrc = pairs.map(x => ({ id: x.id, w: x.w, m: x.m }));
+          options = pairs.map(x => key === 'w' ? bare(x.w) : x[key]);
+          optSrc = pairs.map(x => ({ id: x.id, w: bare(x.w), m: x.m }));
         }
         return { w, dir, options, optSrc, answer: null, correct: null };
       }),
@@ -1537,7 +1541,7 @@ details.setbox > .sets{padding-top:10px}
     const words = onlyWrong || ch.parts[ch.ci];
     startQuiz(words, true, ch);
   }
-  const norm = s => String(s).toLowerCase().replace(/\([^)]*\)/g, '').replace(/[\s.,;:!?'"’~\-·]/g, '');
+  const norm = s => bare(s).toLowerCase().replace(/\([^)]*\)/g, '').replace(/[\s.,;:!?'"’~\-·]/g, '');
   function gradeTyped(item, input) {
     const target = item.dir === 'ko' ? item.w.w : item.w.m;
     const parts = target.split(/[,;/、]/).map(norm).filter(Boolean);
