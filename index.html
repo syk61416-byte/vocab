@@ -542,7 +542,7 @@ details.setbox > .sets{padding-top:10px}
 
   // ---------- storage (localStorage only) ----------
   // 저장 형식: localStorage['vocab-days-v1'] = JSON 문자열 { days:[...] } 
-  const APP_VER = '2026.12.01-pos';
+  const APP_VER = '2026.12.04-posgrade';
   const LKEY = 'vocab-days-v1', BKEY = 'vocab-last-backup';
   let storageOk = true;
 
@@ -837,7 +837,7 @@ details.setbox > .sets{padding-top:10px}
   function speechChunks(text) {
     // 한글 뜻의 ~ 는 '뭐뭐'로 바꿔 읽는다(뒤 조사와 붙여서: ~에서 → 뭐뭐에서). 영어 쪽 ~ 는 건너뛴다
     const ko = /[\uAC00-\uD7A3]/.test(String(text));
-    const t = String(text).replace(/[◆◇]\s*/g, '').replace(/(^|[\s,])(명|동|형|부)\)\s*/g, '$1')   // 품사 표시(명) 동) 형) 부))는 읽지 않는다
+    const t = String(text).replace(/[◆◇]\s*/g, '').replace(/(^|[\s,])(명|동|형|부|전|접)\)\s*/g, '$1')   // 품사 표시(명) 동) 형) 부))는 읽지 않는다
       .replace(/[~～∼]\s*/g, ko && ttsOpt.tilde === 'say' ? '뭐뭐' : ' ').replace(/\s*\/\s*/g, ', ').replace(/\s{2,}/g, ' ').trim();
     const parts = t.split(/\s*[,;，、\n]\s*/).map(x => x.trim()).filter(Boolean);
     return parts.length ? parts : [t];
@@ -1542,7 +1542,9 @@ details.setbox > .sets{padding-top:10px}
     const words = onlyWrong || ch.parts[ch.ci];
     startQuiz(words, true, ch);
   }
-  const norm = s => bare(s).toLowerCase().replace(/\([^)]*\)/g, '').replace(/[\s.,;:!?'"’~\-·]/g, '');
+  // 품사 표시(명) 동) 형) 부) 전) 접))는 채점에서 뺀다
+  const POS_RE = /(^|[\s,;/、])(명|동|형|부|전|접)\)\s*/g;
+  const norm = s => bare(s).replace(POS_RE, '$1').replace(/[~～∼]\s*(을|를|에게서|에게|에서|에|의|와|과|으로|로|이|가|은|는|도)?(?=[\s가-힣])/g, '').toLowerCase().replace(/\([^)]*\)/g, '').replace(/[\s.,;:!?'"’~\-·]/g, '');
   function gradeTyped(item, input) {
     const target = item.dir === 'ko' ? item.w.w : item.w.m;
     const parts = target.split(/[,;/、]/).map(norm).filter(Boolean);
