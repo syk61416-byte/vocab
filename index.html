@@ -172,6 +172,8 @@ textarea.grow{min-height:0;resize:none;overflow:hidden;font-family:var(--f-ui);l
 /* quiz */
 .qtop{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .againtag{color:var(--accent);font-weight:600}
+.bkrank{width:1.6em;text-align:right;color:var(--muted);flex:none}
+.bkn{color:var(--accent)}
 .qbook{padding:4px 10px}
 .bar{height:4px;background:var(--line);border-radius:4px;overflow:hidden}
 .bar i{display:block;height:100%;background:var(--accent);transition:width .2s}
@@ -233,7 +235,11 @@ textarea.grow{min-height:0;resize:none;overflow:hidden;font-family:var(--f-ui);l
 .answerrow .btn{flex:none;white-space:nowrap}
 .exko.veil{visibility:hidden}
 .simbox{border:1px solid var(--line);border-radius:8px;padding:8px 12px;display:flex;flex-direction:column;gap:4px}
-.simbox .simh{font:600 12px var(--f-ui);color:var(--muted)}
+.simbox .simh{font:600 12px var(--f-ui);color:var(--muted);display:flex;gap:10px;flex-wrap:wrap}
+.simkey{font-weight:400}
+i.by{font:700 10px var(--f-ui);font-style:normal;border-radius:4px;padding:1px 4px;flex:none;align-self:center}
+i.by.m{color:var(--ok);border:1px solid var(--ok)}
+i.by.w{color:var(--accent);border:1px solid var(--accent)}
 .simlist{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px}
 .simrow{display:flex;gap:8px;min-width:0;font-size:14px;line-height:1.5}
 .simrow .sw{font:600 14px var(--f-word);flex:none;max-width:48%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -563,7 +569,7 @@ details.setbox > .sets{padding-top:10px}
 
   // ---------- storage (localStorage only) ----------
   // 저장 형식: localStorage['vocab-days-v1'] = JSON 문자열 { days:[...] } 
-  const APP_VER = '2026.12.09-book2';
+  const APP_VER = '2026.12.09-bookrank';
   const LKEY = 'vocab-days-v1', BKEY = 'vocab-last-backup';
   let storageOk = true;
 
@@ -636,7 +642,7 @@ details.setbox > .sets{padding-top:10px}
     if (!Array.isArray(arr)) return null;
     return arr.filter(d => d && Array.isArray(d.words)).map((d, i) => ({
       id: String(d.id || uid('d')), name: clean(d.name) || `Day ${i + 1}`, order: Number(d.order) || i + 1, note: cleanNote(d.note),
-      words: d.words.filter(w => w && cleanNote(w.w) && cleanNote(w.m)).map(w => ({ id: String(w.id || uid('w')), w: cleanNote(w.w), m: cleanNote(w.m), checked: !!w.checked, focus: !!w.focus, ...(w.ex ? { ex: cleanEx(w.ex) } : {}) }))
+      words: d.words.filter(w => w && cleanNote(w.w) && cleanNote(w.m)).map(w => ({ id: String(w.id || uid('w')), w: cleanNote(w.w), m: cleanNote(w.m), checked: !!w.checked, focus: !!w.focus, ...(w.ex ? { ex: cleanEx(w.ex) } : {}), ...(w.bk > 0 ? { bk: Math.floor(w.bk) } : {}) }))
     }));
   }
   function readImport(file) {
@@ -660,7 +666,7 @@ details.setbox > .sets{padding-top:10px}
           const key = w => w.w.toLowerCase() + '\u0000' + w.m;
           const have = new Map(t.words.map(w => [key(w), w]));
           // 이미 있는 단어는 파일의 체크 상태를 따르고, 없는 단어는 추가
-          for (const w of d.words) { const ex = have.get(key(w)); if (ex) { ex.checked = !!w.checked; ex.focus = !!w.focus; if (w.ex) ex.ex = w.ex; } else t.words.push({ ...w, id: uid('w') }); }
+          for (const w of d.words) { const ex = have.get(key(w)); if (ex) { ex.checked = !!w.checked; ex.focus = !!w.focus; if (w.ex) ex.ex = w.ex; if (w.bk > 0) ex.bk = Math.max(ex.bk || 0, w.bk); } else t.words.push({ ...w, id: uid('w') }); }
         }
         else days.push({ ...d, id: uid('d'), order: ++order });
       }
@@ -1090,7 +1096,7 @@ details.setbox > .sets{padding-top:10px}
     $('#mixTest') && ($('#mixTest').onclick = () => {
       stopPlayer();
       const pool = ws.map(w => { const f = findWord(w.id); return { ...w, day: f ? f.day.name : '', dayId: f ? f.day.id : '' }; });
-      setTabs('test'); startQuiz(pool, true); quiz.mixPool = pool;
+      setTabs('test'); startQuiz(pool, true); quiz.fixedPool = pool; quiz.src = 'mix';
     });
     app.querySelectorAll('[data-open]').forEach(el => el.onclick = () => toggleEx(el.dataset.open));
     if (exOpen) { const id = exOpen; exOpen = null; exEditing = false; mountEx(id, false); }
@@ -1516,15 +1522,40 @@ details.setbox > .sets{padding-top:10px}
     return dice(a, b);
   }
   // 직접 입력 채점 후 보여 줄 '철자가 비슷한 단어': 단어장 전체에서 영어 철자 유사도 상위 n개(같은 단어 중복은 하나만)
+  // 직접 입력 채점 후 보여 줄 '뜻이 비슷한 단어': 단어장 전체에서 한글 뜻이 겹치는 상위 n개(같은 단어 중복은 하나만)
+  // 뜻을 쉼표로 나눠 각 뜻의 핵심 글자(품사·괄호·조사·'-하다/-한/-의' 같은 끝말 제거)끼리 비교하고, 가장 닮은 쌍의 점수를 쓴다
+  // 직접 입력 채점 후 보여 줄 '비슷한 단어'(최대 n개, 단어장 전체에서, 같은 단어 중복은 하나만)
+  //  1) 뜻을 '쉼표+공백'으로 나눠 다의어의 뜻 하나하나를 따로 본다
+  //  2) 뜻마다 한글이 비슷한 단어를 찾아 뜻별로 번갈아 고른다(한 뜻에만 몰리지 않게)
+  //  3) 자리가 남으면 영어 철자가 비슷한 단어로 채운다
+  const senseKey = t => String(t).replace(POS_RE, '$1').replace(/\([^)]*\)|\[[^\]]*\]/g, '')
+    .replace(/[~～∼]\s*(을|를|에게서|에게|에서|에|의|와|과|으로|로|이|가|은|는|도)?/g, '').replace(/[^\uAC00-\uD7A3]/g, '')
+    .replace(/(하게하다|시키다|하다|되다|이다|스럽다|스러운|적으로|적인|롭다|로운|해지다|한|된|인|의|은|는|게|히)$/, '').replace(/다$/, '');
+  const senseKeys = m => String(m).replace(POS_RE, '$1').split(/,\s+|;\s*/).map(senseKey).filter(k => k.length);
+  function keySim(a, b) {
+    if (a === b) return 1;
+    const [sh, lo] = a.length <= b.length ? [a, b] : [b, a];
+    if (sh.length >= 2 && ((lo.startsWith(sh) && sh.length / lo.length >= 0.5) || (sh.length / lo.length >= 0.75 && lo.includes(sh)))) return 0.8;
+    if (sh.length <= 2) return 0;   // 두 글자 이하는 같거나 앞부분이 같을 때만(예: 일시 ≠ 동일시)
+    return dice(a, b);
+  }
   function similarWords(w, n) {
-    const me = keyOf(bare(w.w)), seen = new Set([me]), out = [];
+    const me = keyOf(bare(w.w)), mine = senseKeys(w.m), cands = [], taken = new Set([me]);
     for (const d of days) for (const x of d.words) {
       if (x.id === w.id) continue;
-      const k = keyOf(bare(x.w)); if (!k || seen.has(k)) continue;
-      const sc = engSim(bare(w.w), bare(x.w)); if (sc < 0.3) continue;
-      seen.add(k); out.push([sc, x]);
+      const k = keyOf(bare(x.w)); if (!k || k === me) continue;
+      cands.push({ x, k, ks: senseKeys(x.m) });
     }
-    return out.sort((a, b) => b[0] - a[0]).slice(0, n).map(p => p[1]);
+    // 뜻별 후보 목록(점수순)
+    const per = mine.map(a => cands.map(c => ({ c, sc: Math.max(0, ...c.ks.map(b => keySim(a, b))) })).filter(o => o.sc >= 0.6).sort((p, q) => q.sc - p.sc));
+    const out = [];
+    for (let r = 0; out.length < n && per.some(l => l.length > r); r++)
+      for (const l of per) { if (out.length >= n) break; const o = l[r]; if (o && !taken.has(o.c.k)) { taken.add(o.c.k); out.push({ x: o.c.x, by: 'm' }); } }
+    if (out.length < n) {
+      const eng = cands.filter(c => !taken.has(c.k)).map(c => ({ c, sc: engSim(bare(w.w), bare(c.x.w)) })).filter(o => o.sc >= 0.3).sort((p, q) => q.sc - p.sc);
+      for (const o of eng) { if (out.length >= n) break; if (taken.has(o.c.k)) continue; taken.add(o.c.k); out.push({ x: o.c.x, by: 'w' }); }
+    }
+    return out;
   }
   const wordSim = (x, y) => Math.max(engSim(bare(x.w), bare(y.w)), korSim(x.m, y.m) * 0.9);
 
@@ -1593,18 +1624,44 @@ details.setbox > .sets{padding-top:10px}
   function toggleBook(it) {
     const items = quiz.items, ch = quiz.chunk;
     // 구간 테스트: 지금 구간이 아니라 뒤쪽 구간 중 하나(무작위)의 무작위 위치에 넣는다
-    if (it.bookTo) { const p = ch && ch.parts[it.bookTo.j]; if (p && it.bookTo.j > ch.ci) { const k = p.indexOf(it.bookTo.obj); if (k >= 0) p.splice(k, 1); } it.bookTo = null; return false; }
+    if (it.bookTo) { const p = ch && ch.parts[it.bookTo.j]; if (p && it.bookTo.j > ch.ci) { const k = p.indexOf(it.bookTo.obj); if (k >= 0) p.splice(k, 1); } it.bookTo = null; bumpBook(it.w.id, -1); return false; }
     if (ch && ch.ci < ch.parts.length - 1 && !it.bookCopy) {
       const j = ch.ci + 1 + randInt(ch.parts.length - ch.ci - 1), p = ch.parts[j];
       const obj = { ...it.w, w: it.w.tw || it.w.w, booked: true }; delete obj.tw;
-      p.splice(randInt(p.length + 1), 0, obj); it.bookTo = { j, obj };
+      p.splice(randInt(p.length + 1), 0, obj); it.bookTo = { j, obj }; bumpBook(it.w.id, 1);
       return `${j + 1}구간에서 다시 나와요`;
     }
-    if (it.bookCopy) { const k = items.indexOf(it.bookCopy); if (k > quiz.i) items.splice(k, 1); it.bookCopy = null; return false; }
+    if (it.bookCopy) { const k = items.indexOf(it.bookCopy); if (k > quiz.i) items.splice(k, 1); it.bookCopy = null; bumpBook(it.w.id, -1); return false; }
     const c = { ...it, answer: null, correct: null, again: true, bookCopy: null, bookTo: null };
     if (it.options) { const ord = cshuffle(it.options.map((_, k) => k)); c.options = ord.map(k => it.options[k]); if (it.optSrc) c.optSrc = ord.map(k => it.optSrc[k]); }
     const lo = Math.min(quiz.i + 2, items.length), pos = lo + randInt(items.length - lo + 1);
-    items.splice(pos, 0, c); it.bookCopy = c; return ch ? '마지막 구간이라 이 구간 뒤쪽에서 다시 나와요' : '이 단어를 뒤에서 한 번 더 낼게요';
+    items.splice(pos, 0, c); it.bookCopy = c; bumpBook(it.w.id, 1); return ch ? '마지막 구간이라 이 구간 뒤쪽에서 다시 나와요' : '이 단어를 뒤에서 한 번 더 낼게요';
+  }
+  // 예약 누른 횟수(누적)는 단어 자체에 bk로 저장 → 백업 파일에도 남는다
+  function bumpBook(id, d) {
+    const f = findWord(id); if (!f) return;
+    const v = Math.max(0, (f.word.bk || 0) + d); if (v) f.word.bk = v; else delete f.word.bk; saveDay(f.day);
+  }
+  const bookRanked = () => days.flatMap(d => d.words.filter(w => w.bk > 0).map(w => ({ w, d }))).sort((a, b) => b.w.bk - a.w.bk);
+  function bookRankHTML() {
+    const r = bookRanked(); if (!r.length) return '';
+    const top = r.slice(0, 10);
+    const btn = (n, t) => `<button class="btn sm" data-bkt="${n}" type="button">${t}</button>`;
+    return `<div class="field"><div class="listhead"><span class="label">예약 많이 한 단어 <span class="sub">(지금까지 누적 · ${r.length}개)</span></span>
+        <span class="resbtns">${btn(10, `상위 ${Math.min(10, r.length)}개 테스트`)}${r.length > 10 ? btn(20, `상위 ${Math.min(20, r.length)}개`) : ''}${r.length > 20 ? btn(0, `전부 ${r.length}개`) : ''}<button class="btn sm ghost" id="bkReset" type="button">기록 지우기</button></span></div>
+      <div class="list wronglist">${top.map(({ w, d }, i) => `<div class="row"><span class="num bkrank">${i + 1}</span><span class="w">${esc(w.w)}</span><span class="m">${esc(w.m)}</span><span class="sub tag"><b class="bkn">${w.bk}회</b> · ${esc(d.name)}</span></div>`).join('')}</div></div>`;
+  }
+  function bindBookRank() {
+    app.querySelectorAll('[data-bkt]').forEach(b => b.onclick = () => {
+      const r = bookRanked(), n = +b.dataset.bkt, pick = n ? r.slice(0, n) : r;
+      const pool = pick.map(({ w, d }) => ({ ...w, day: d.name, dayId: d.id }));
+      quiz.chunk = null; setTabs('test'); startQuiz(pool, true); quiz.fixedPool = pool; quiz.src = 'book';
+    });
+    $('#bkReset') && ($('#bkReset').onclick = async () => {
+      if (!(await confirmModal({ title: '예약 기록을 지울까요?', html: '단어마다 쌓인 예약 횟수가 모두 0이 돼요.', ok: '지우기' }))) return;
+      for (const d of days) { let ch = false; for (const w of d.words) if (w.bk) { delete w.bk; ch = true; } if (ch) saveDay(d); }
+      toast('예약 기록을 지웠어요'); render();
+    });
   }
   // 결과의 틀린 단어 목록은 같은 단어를 한 번만(예약으로 두 번 풀었을 때)
   const uniqById = arr => { const seen = new Set(); return arr.filter(x => !seen.has(x.w.id) && seen.add(x.w.id)); };
@@ -1670,7 +1727,7 @@ details.setbox > .sets{padding-top:10px}
       fb = `<div class="fbslot">${ghost}${real}</div>`;
       if (answered) {
         const sims = similarWords(it.w, 6);
-        if (sims.length) fb += `<div class="simbox"><span class="simh">철자가 비슷한 단어</span><div class="simlist">${sims.map(x => `<div class="simrow" title="${esc(bare(x.w))} - ${esc(x.m)}"><span class="sw">${esc(x.w)}</span><span class="sm">${esc(x.m)}</span></div>`).join('')}</div></div>`;
+        if (sims.length) fb += `<div class="simbox"><span class="simh">비슷한 단어 <span class="simkey"><i class="by m">뜻</i> 뜻이 비슷 · <i class="by w">철자</i> 철자가 비슷</span></span><div class="simlist">${sims.map(({ x, by }) => `<div class="simrow" title="${esc(bare(x.w))} - ${esc(x.m)}"><i class="by ${by}">${by === 'm' ? '뜻' : '철자'}</i><span class="sw">${esc(x.w)}</span><span class="sm">${esc(x.m)}</span></div>`).join('')}</div></div>`;
       }
     }
     const exw = findWord(it.w.id)?.word, exb = exw && exw.ex ? exBlocks(exw.ex) : [];
@@ -1698,8 +1755,11 @@ details.setbox > .sets{padding-top:10px}
       b.setAttribute('aria-pressed', !!on);
       const n = app.querySelector('.qtop .num'); if (n) n.textContent = `${quiz.i + 1} / ${quiz.items.length}`;
       toast(on || '예약을 취소했어요');
-      const ta = $('#ta'); if (ta && !ta.disabled) ta.focus({ preventScroll: true });
+      // 버튼에 포커스가 남으면 스페이스/엔터가 예약을 다시 눌러 버리므로 포커스를 돌려준다
+      const ta = $('#ta'); if (ta && !ta.disabled) ta.focus({ preventScroll: true }); else if (it.answer !== null) $('#next').focus({ preventScroll: true }); else b.blur();
     };
+    // 위쪽 버튼(예약·체크·집중·그만하기)은 눌러도 포커스를 가져가지 않게 → 스페이스·엔터는 계속 '다음'에 쓰인다
+    app.querySelectorAll('.qtop button').forEach(b => b.addEventListener('mousedown', e => e.preventDefault()));
     $('#quit').onclick = () => { if (quiz.chunk) { quiz.chunk = null; view = 'setup'; render(); return; } view = 'result'; quiz.items = quiz.items.filter(x => x.answer !== null); render(); };
     $('#prev').onclick = () => { if (quiz.i > 0) { quiz.i--; render(); } };
     if (answered) $('#next').focus({ preventScroll: true });
@@ -1725,6 +1785,7 @@ details.setbox > .sets{padding-top:10px}
         <button class="btn" id="chNext">${last ? '끝내기' : '다음 구간 →'}</button>
         ${ch.ci ? '<button class="btn" id="chPrev">← 이전 구간</button>' : ''}
       </div>
+      ${last ? bookRankHTML() : ''}
       <div class="field"><span class="label">이 구간 단어</span><div class="list wronglist">${ch.parts[ch.ci].map(w => { const x = items.find(i => i.w.id === w.id); const tag = x ? (x.correct ? '<span class="sub tag" style="color:var(--ok)">O</span>' : x.correct === false ? '<span class="sub tag" style="color:var(--bad)">X</span>' : '<span class="sub tag">-</span>') : '<span class="sub tag">-</span>'; return `<div class="row">${marks(w.id, w.w)}<span class="w">${esc(w.w)}</span><span class="m">${esc(w.m)}</span>${tag}</div>`; }).join('')}</div></div>
     </section>`;
     bindChecks(app);
@@ -1732,6 +1793,7 @@ details.setbox > .sets{padding-top:10px}
     $('#chWrong') && ($('#chWrong').onclick = () => { ch.round++; runChunk(ch, wrong.map(x => x.w)); });
     $('#chNext').onclick = () => { if (last) { quiz.chunk = null; view = 'setup'; render(); return; } ch.ci++; ch.round = 1; runChunk(ch); };
     $('#chPrev') && ($('#chPrev').onclick = () => { ch.ci--; ch.round = 1; runChunk(ch); });
+    bindBookRank();
   }
   function renderResult() {
     const items = quiz.items, ok = items.filter(x => x.correct).length, wrong = uniqById(items.filter(x => x.correct === false));
@@ -1739,13 +1801,15 @@ details.setbox > .sets{padding-top:10px}
       <div class="score"><span class="big">${ok}</span><span class="of num">/ ${items.length}</span><span class="sub">${items.length ? Math.round(ok / items.length * 100) + '%' : ''}</span></div>
       <div class="resbtns">
         ${wrong.length ? `<button class="btn primary" id="retryWrong">틀린 ${wrong.length}개만 다시</button>` : ''}
-        <button class="btn" id="again">${quiz.mixPool ? '같은 20개 다시' : '같은 범위 다시'}</button>
-        ${quiz.mixPool ? '<button class="btn" id="toMix">랜덤 목록으로</button>' : '<button class="btn" id="toSetup">설정 바꾸기</button>'}
+        <button class="btn" id="again">${quiz.fixedPool ? `같은 ${quiz.fixedPool.length}개 다시` : '같은 범위 다시'}</button>
+        ${quiz.src === 'mix' ? '<button class="btn" id="toMix">랜덤 목록으로</button>' : '<button class="btn" id="toSetup">설정 바꾸기</button>'}
       </div>
+      ${bookRankHTML()}
       ${wrong.length ? `<div class="field"><div class="listhead"><span class="label">틀린 단어</span><span class="resbtns"><button class="btn sm" id="checkWrong">모두 체크</button><button class="btn sm" id="focusWrong">★ 모두 집중</button></span></div><div class="list wronglist">${wrong.map(x => `<div class="row">${marks(x.w.id, x.w.w)}<span class="w">${esc(x.w.tw || x.w.w)}</span><span class="m">${esc(x.w.m)}</span><span class="sub tag">${TTS.ok ? `<button class="spk" data-rs="${esc(x.w.w)}" aria-label="${esc(x.w.w)} 듣기">${SPK}</button>` : ''}${esc(x.w.day)}</span></div>`).join('')}</div></div>` : (items.length ? `<div class="fb ok"><b>전부 맞혔어요</b></div>` : '')}
     </section>`;
-    $('#retryWrong') && ($('#retryWrong').onclick = () => { const mp = quiz.mixPool; startQuiz(wrong.map(x => x.w), true); if (mp) quiz.mixPool = mp; });
-    $('#again').onclick = () => { const mp = quiz.mixPool; if (mp) { startQuiz(mp, true); quiz.mixPool = mp; } else startQuiz(poolFor(setup.sel)); };
+    $('#retryWrong') && ($('#retryWrong').onclick = () => { const mp = quiz.fixedPool, src = quiz.src; startQuiz(wrong.map(x => x.w), true); if (mp) { quiz.fixedPool = mp; quiz.src = src; } });
+    $('#again').onclick = () => { const mp = quiz.fixedPool, src = quiz.src; if (mp) { startQuiz(mp, true); quiz.fixedPool = mp; quiz.src = src; } else startQuiz(poolFor(setup.sel)); };
+    bindBookRank();
     $('#toSetup') && ($('#toSetup').onclick = () => { view = 'setup'; render(); });
     $('#toMix') && ($('#toMix').onclick = () => { curDay = MIX_ID; view = 'words'; setTabs('words'); render(); });
     app.querySelectorAll('[data-rs]').forEach(b => b.onclick = () => sayNow(b.dataset.rs));
