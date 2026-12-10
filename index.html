@@ -570,7 +570,7 @@ details.setbox > .sets{padding-top:10px}
 
   // ---------- storage (localStorage only) ----------
   // 저장 형식: localStorage['vocab-days-v1'] = JSON 문자열 { days:[...] } 
-  const APP_VER = '2026.12.10-bookrank2';
+  const APP_VER = '2026.12.10-bookrank3';
   const LKEY = 'vocab-days-v1', BKEY = 'vocab-last-backup';
   let storageOk = true;
 
@@ -1405,7 +1405,7 @@ details.setbox > .sets{padding-top:10px}
       <div class="hint" id="dirHint" ${setup.type === 'recall' ? 'hidden' : ''}>${({ en: '영어 단어를 보고 뜻을 고릅니다.', ko: '뜻을 보고 영어 단어를 고릅니다.', mix: '두 방향이 무작위로 섞여 나옵니다.', listen: '단어를 숨기고, 스피커 버튼을 눌러 소리로 듣고 뜻을 고릅니다.' })[setup.dir]}</div>
       <div class="setupfoot"><span class="sub">${pool.length ? (setup.type === 'recall' ? `단어 ${recallKeys(pool).length}개 떠올리기` : +setup.chunk ? `${pool.length}단어 · ${setup.chunk}개씩 ${Math.ceil(pool.length / +setup.chunk)}구간 · 넘어가기 전까지 반복` : `${n}문제 · 순서는 매번 랜덤`) : emptyMsg}</span>
         <button class="btn primary" id="start" ${pool.length ? '' : 'disabled'}>시작</button></div>
-    </section>${(() => { const h = bookRankHTML(); return h ? `<section class="panel bkpanel">${h}</section>` : ''; })()}`;
+    </section>${(() => { const h = setup.sel.size ? bookRankHTML(new Set(setup.sel)) : ''; return h ? `<section class="panel bkpanel">${h}</section>` : ''; })()}`;
     app.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => { const id = b.dataset.sel; setup.sel.has(id) ? setup.sel.delete(id) : setup.sel.add(id); render(); });
     $('#rangePick').onclick = () => { rangeOpen = !rOpen; saveRangeOpen(); render(); };
     $('#selAll').onclick = () => { if (setup.sel.size === list.length) setup.sel.clear(); else list.forEach(d => setup.sel.add(d.id)); render(); };
@@ -1644,12 +1644,18 @@ details.setbox > .sets{padding-top:10px}
     const f = findWord(id); if (!f) return;
     const v = Math.max(0, (f.word.bk || 0) + d); if (v) f.word.bk = v; else delete f.word.bk; saveDay(f.day);
   }
-  const bookRanked = () => days.flatMap(d => d.words.filter(w => w.bk > 0).map(w => ({ w, d }))).sort((a, b) => b.w.bk - a.w.bk);
-  function bookRankHTML() {
+  // 순위는 지금 고른 목록(설정 화면) 또는 방금 푼 테스트의 목록끼리만 비교한다
+  let bkScope = null;
+  const bookRanked = () => days.filter(d => !bkScope || bkScope.has(d.id)).flatMap(d => d.words.filter(w => w.bk > 0).map(w => ({ w, d }))).sort((a, b) => b.w.bk - a.w.bk);
+  const quizScope = () => { const ws = quiz.chunk ? quiz.chunk.parts.flat() : quiz.items.map(x => x.w); return new Set(ws.map(w => w.dayId || findWord(w.id)?.day.id).filter(Boolean)); };
+  function bookRankHTML(scope) {
+    bkScope = scope || null;
     const r = bookRanked(); if (!r.length) return '';
+    const names = bkScope ? days.filter(d => bkScope.has(d.id)).map(d => d.name) : [];
+    const scopeTxt = !bkScope ? '전체 목록' : names.length <= 3 ? names.join(', ') : `${names.slice(0, 2).join(', ')} 외 ${names.length - 2}개`;
     const top = r.slice(0, 10);
     const btn = (n, t) => `<button class="btn sm" data-bkt="${n}" type="button">${t}</button>`;
-    return `<div class="field"><div class="listhead"><span class="label">예약 많이 한 단어 <span class="sub">(지금까지 누적 · ${r.length}개)</span></span>
+    return `<div class="field"><div class="listhead"><span class="label">예약 많이 한 단어 <span class="sub">(${esc(scopeTxt)} · 누적 · ${r.length}개)</span></span>
         <span class="resbtns">${btn(10, `상위 ${Math.min(10, r.length)}개 테스트`)}${r.length > 10 ? btn(20, `상위 ${Math.min(20, r.length)}개`) : ''}${r.length > 20 ? btn(0, `전부 ${r.length}개`) : ''}<button class="btn sm ghost" id="bkReset" type="button">기록 지우기</button></span></div>
       <div class="list wronglist">${top.map(({ w, d }, i) => `<div class="row"><span class="num bkrank">${i + 1}</span><span class="w">${esc(w.w)}</span><span class="m">${esc(w.m)}</span><span class="sub tag"><b class="bkn">${w.bk}회</b> · ${esc(d.name)}</span></div>`).join('')}</div></div>`;
   }
@@ -1660,8 +1666,8 @@ details.setbox > .sets{padding-top:10px}
       if (quiz) quiz.chunk = null; setTabs('test'); startQuiz(pool, true); quiz.fixedPool = pool; quiz.src = 'book';
     });
     $('#bkReset') && ($('#bkReset').onclick = async () => {
-      if (!(await confirmModal({ title: '예약 기록을 지울까요?', html: '단어마다 쌓인 예약 횟수가 모두 0이 돼요.', ok: '지우기' }))) return;
-      for (const d of days) { let ch = false; for (const w of d.words) if (w.bk) { delete w.bk; ch = true; } if (ch) saveDay(d); }
+      if (!(await confirmModal({ title: '예약 기록을 지울까요?', html: '지금 보이는 목록들의 예약 횟수가 0이 돼요. 다른 목록의 기록은 그대로예요.', ok: '지우기' }))) return;
+      for (const d of days) { if (bkScope && !bkScope.has(d.id)) continue; let ch = false; for (const w of d.words) if (w.bk) { delete w.bk; ch = true; } if (ch) saveDay(d); }
       toast('예약 기록을 지웠어요'); render();
     });
   }
@@ -1787,7 +1793,7 @@ details.setbox > .sets{padding-top:10px}
         <button class="btn" id="chNext">${last ? '끝내기' : '다음 구간 →'}</button>
         ${ch.ci ? '<button class="btn" id="chPrev">← 이전 구간</button>' : ''}
       </div>
-      ${last ? bookRankHTML() : ''}
+      ${last ? bookRankHTML(quizScope()) : ''}
       <div class="field"><span class="label">이 구간 단어</span><div class="list wronglist">${ch.parts[ch.ci].map(w => { const x = items.find(i => i.w.id === w.id); const tag = x ? (x.correct ? '<span class="sub tag" style="color:var(--ok)">O</span>' : x.correct === false ? '<span class="sub tag" style="color:var(--bad)">X</span>' : '<span class="sub tag">-</span>') : '<span class="sub tag">-</span>'; return `<div class="row">${marks(w.id, w.w)}<span class="w">${esc(w.w)}</span><span class="m">${esc(w.m)}</span>${tag}</div>`; }).join('')}</div></div>
     </section>`;
     bindChecks(app);
@@ -1806,7 +1812,7 @@ details.setbox > .sets{padding-top:10px}
         <button class="btn" id="again">${quiz.fixedPool ? `같은 ${quiz.fixedPool.length}개 다시` : '같은 범위 다시'}</button>
         ${quiz.src === 'mix' ? '<button class="btn" id="toMix">랜덤 목록으로</button>' : '<button class="btn" id="toSetup">설정 바꾸기</button>'}
       </div>
-      ${bookRankHTML()}
+      ${bookRankHTML(quizScope())}
       ${wrong.length ? `<div class="field"><div class="listhead"><span class="label">틀린 단어</span><span class="resbtns"><button class="btn sm" id="checkWrong">모두 체크</button><button class="btn sm" id="focusWrong">★ 모두 집중</button></span></div><div class="list wronglist">${wrong.map(x => `<div class="row">${marks(x.w.id, x.w.w)}<span class="w">${esc(x.w.tw || x.w.w)}</span><span class="m">${esc(x.w.m)}</span><span class="sub tag">${TTS.ok ? `<button class="spk" data-rs="${esc(x.w.w)}" aria-label="${esc(x.w.w)} 듣기">${SPK}</button>` : ''}${esc(x.w.day)}</span></div>`).join('')}</div></div>` : (items.length ? `<div class="fb ok"><b>전부 맞혔어요</b></div>` : '')}
     </section>`;
     $('#retryWrong') && ($('#retryWrong').onclick = () => { const mp = quiz.fixedPool, src = quiz.src; startQuiz(wrong.map(x => x.w), true); if (mp) { quiz.fixedPool = mp; quiz.src = src; } });
