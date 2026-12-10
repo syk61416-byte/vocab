@@ -172,6 +172,7 @@ textarea.grow{min-height:0;resize:none;overflow:hidden;font-family:var(--f-ui);l
 /* quiz */
 .qtop{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .againtag{color:var(--accent);font-weight:600}
+.bkpanel{margin-top:16px}
 .bkrank{width:1.6em;text-align:right;color:var(--muted);flex:none}
 .bkn{color:var(--accent)}
 .qbook{padding:4px 10px}
@@ -569,7 +570,7 @@ details.setbox > .sets{padding-top:10px}
 
   // ---------- storage (localStorage only) ----------
   // 저장 형식: localStorage['vocab-days-v1'] = JSON 문자열 { days:[...] } 
-  const APP_VER = '2026.12.09-bookrank';
+  const APP_VER = '2026.12.10-bookrank2';
   const LKEY = 'vocab-days-v1', BKEY = 'vocab-last-backup';
   let storageOk = true;
 
@@ -1404,7 +1405,7 @@ details.setbox > .sets{padding-top:10px}
       <div class="hint" id="dirHint" ${setup.type === 'recall' ? 'hidden' : ''}>${({ en: '영어 단어를 보고 뜻을 고릅니다.', ko: '뜻을 보고 영어 단어를 고릅니다.', mix: '두 방향이 무작위로 섞여 나옵니다.', listen: '단어를 숨기고, 스피커 버튼을 눌러 소리로 듣고 뜻을 고릅니다.' })[setup.dir]}</div>
       <div class="setupfoot"><span class="sub">${pool.length ? (setup.type === 'recall' ? `단어 ${recallKeys(pool).length}개 떠올리기` : +setup.chunk ? `${pool.length}단어 · ${setup.chunk}개씩 ${Math.ceil(pool.length / +setup.chunk)}구간 · 넘어가기 전까지 반복` : `${n}문제 · 순서는 매번 랜덤`) : emptyMsg}</span>
         <button class="btn primary" id="start" ${pool.length ? '' : 'disabled'}>시작</button></div>
-    </section>`;
+    </section>${(() => { const h = bookRankHTML(); return h ? `<section class="panel bkpanel">${h}</section>` : ''; })()}`;
     app.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => { const id = b.dataset.sel; setup.sel.has(id) ? setup.sel.delete(id) : setup.sel.add(id); render(); });
     $('#rangePick').onclick = () => { rangeOpen = !rOpen; saveRangeOpen(); render(); };
     $('#selAll').onclick = () => { if (setup.sel.size === list.length) setup.sel.clear(); else list.forEach(d => setup.sel.add(d.id)); render(); };
@@ -1412,6 +1413,7 @@ details.setbox > .sets{padding-top:10px}
       setup[k] = String(v); saveSetup(); render();
     });
     $('#start').onclick = () => setup.type === 'recall' ? startRecall(poolFor(setup.sel)) : +setup.chunk ? startChunkQuiz(poolFor(setup.sel)) : startQuiz(poolFor(setup.sel));
+    bindBookRank();
   }
 
   // ---------- 전부 써보기(회상 테스트) ----------
@@ -1655,7 +1657,7 @@ details.setbox > .sets{padding-top:10px}
     app.querySelectorAll('[data-bkt]').forEach(b => b.onclick = () => {
       const r = bookRanked(), n = +b.dataset.bkt, pick = n ? r.slice(0, n) : r;
       const pool = pick.map(({ w, d }) => ({ ...w, day: d.name, dayId: d.id }));
-      quiz.chunk = null; setTabs('test'); startQuiz(pool, true); quiz.fixedPool = pool; quiz.src = 'book';
+      if (quiz) quiz.chunk = null; setTabs('test'); startQuiz(pool, true); quiz.fixedPool = pool; quiz.src = 'book';
     });
     $('#bkReset') && ($('#bkReset').onclick = async () => {
       if (!(await confirmModal({ title: '예약 기록을 지울까요?', html: '단어마다 쌓인 예약 횟수가 모두 0이 돼요.', ok: '지우기' }))) return;
