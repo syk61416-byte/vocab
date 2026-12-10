@@ -175,6 +175,9 @@ textarea.grow{min-height:0;resize:none;overflow:hidden;font-family:var(--f-ui);l
 .bkpanel{margin-top:16px}
 .bkrank{width:1.6em;text-align:right;color:var(--muted);flex:none}
 .bkn{color:var(--accent)}
+.bkdel{margin-left:6px;width:24px;height:24px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--muted);font-size:15px;line-height:1;cursor:pointer;vertical-align:middle}
+.bkdel:hover{color:var(--bad);border-color:var(--bad)}
+.bkmore{align-self:center;margin-top:6px}
 .qbook{padding:4px 10px}
 .bar{height:4px;background:var(--line);border-radius:4px;overflow:hidden}
 .bar i{display:block;height:100%;background:var(--accent);transition:width .2s}
@@ -570,7 +573,7 @@ details.setbox > .sets{padding-top:10px}
 
   // ---------- storage (localStorage only) ----------
   // 저장 형식: localStorage['vocab-days-v1'] = JSON 문자열 { days:[...] } 
-  const APP_VER = '2026.12.10-bookrank3';
+  const APP_VER = '2026.12.10-bookrank4';
   const LKEY = 'vocab-days-v1', BKEY = 'vocab-last-backup';
   let storageOk = true;
 
@@ -1648,16 +1651,19 @@ details.setbox > .sets{padding-top:10px}
   let bkScope = null;
   const bookRanked = () => days.filter(d => !bkScope || bkScope.has(d.id)).flatMap(d => d.words.filter(w => w.bk > 0).map(w => ({ w, d }))).sort((a, b) => b.w.bk - a.w.bk);
   const quizScope = () => { const ws = quiz.chunk ? quiz.chunk.parts.flat() : quiz.items.map(x => x.w); return new Set(ws.map(w => w.dayId || findWord(w.id)?.day.id).filter(Boolean)); };
+  let bkShow = 10, bkKey = '';
   function bookRankHTML(scope) {
     bkScope = scope || null;
+    const key = bkScope ? [...bkScope].sort().join(',') : '*'; if (key !== bkKey) { bkKey = key; bkShow = 10; }   // 범위가 바뀌면 다시 10개부터
     const r = bookRanked(); if (!r.length) return '';
     const names = bkScope ? days.filter(d => bkScope.has(d.id)).map(d => d.name) : [];
     const scopeTxt = !bkScope ? '전체 목록' : names.length <= 3 ? names.join(', ') : `${names.slice(0, 2).join(', ')} 외 ${names.length - 2}개`;
-    const top = r.slice(0, 10);
+    const top = r.slice(0, bkShow), more = Math.min(10, r.length - top.length);
     const btn = (n, t) => `<button class="btn sm" data-bkt="${n}" type="button">${t}</button>`;
-    return `<div class="field"><div class="listhead"><span class="label">예약 많이 한 단어 <span class="sub">(${esc(scopeTxt)} · 누적 · ${r.length}개)</span></span>
+    return `<div class="field" id="bkBox"><div class="listhead"><span class="label">예약 많이 한 단어 <span class="sub">(${esc(scopeTxt)} · 누적 · ${r.length}개)</span></span>
         <span class="resbtns">${btn(10, `상위 ${Math.min(10, r.length)}개 테스트`)}${r.length > 10 ? btn(20, `상위 ${Math.min(20, r.length)}개`) : ''}${r.length > 20 ? btn(0, `전부 ${r.length}개`) : ''}<button class="btn sm ghost" id="bkReset" type="button">기록 지우기</button></span></div>
-      <div class="list wronglist">${top.map(({ w, d }, i) => `<div class="row"><span class="num bkrank">${i + 1}</span><span class="w">${esc(w.w)}</span><span class="m">${esc(w.m)}</span><span class="sub tag"><b class="bkn">${w.bk}회</b> · ${esc(d.name)}</span></div>`).join('')}</div></div>`;
+      <div class="list wronglist">${top.map(({ w, d }, i) => `<div class="row"><span class="num bkrank">${i + 1}</span><span class="w">${esc(w.w)}</span><span class="m">${esc(w.m)}</span><span class="sub tag"><b class="bkn">${w.bk}회</b> · ${esc(d.name)}<button class="bkdel" data-bkdel="${w.id}" type="button" aria-label="${esc(w.w)} 예약 기록 지우기" title="이 단어 예약 기록 지우기">×</button></span></div>`).join('')}</div>
+      ${more > 0 ? `<button class="btn sm bkmore" id="bkMore" type="button">+${more} 더 보기 <span class="sub">(${top.length} / ${r.length})</span></button>` : ''}</div>`;
   }
   function bindBookRank() {
     app.querySelectorAll('[data-bkt]').forEach(b => b.onclick = () => {
@@ -1668,8 +1674,20 @@ details.setbox > .sets{padding-top:10px}
     $('#bkReset') && ($('#bkReset').onclick = async () => {
       if (!(await confirmModal({ title: '예약 기록을 지울까요?', html: '지금 보이는 목록들의 예약 횟수가 0이 돼요. 다른 목록의 기록은 그대로예요.', ok: '지우기' }))) return;
       for (const d of days) { if (bkScope && !bkScope.has(d.id)) continue; let ch = false; for (const w of d.words) if (w.bk) { delete w.bk; ch = true; } if (ch) saveDay(d); }
-      toast('예약 기록을 지웠어요'); render();
+      toast('예약 기록을 지웠어요'); refreshBk();
     });
+    $('#bkMore') && ($('#bkMore').onclick = () => { bkShow += 10; refreshBk(); });
+    app.querySelectorAll('[data-bkdel]').forEach(b => b.onclick = () => {
+      const f = findWord(b.dataset.bkdel); if (!f) return;
+      delete f.word.bk; saveDay(f.day); toast(`${bare(f.word.w)} 예약 기록을 지웠어요`); refreshBk();
+    });
+  }
+  // 순위 칸만 다시 그린다(화면 전체를 다시 그리면 결과·설정 화면 상태가 흔들리므로)
+  function refreshBk() {
+    const box = $('#bkBox'); if (!box) return;
+    const h = bookRankHTML(bkScope);
+    if (h) box.outerHTML = h; else { const pn = box.closest('.bkpanel'); (pn || box).remove(); }
+    bindBookRank();
   }
   // 결과의 틀린 단어 목록은 같은 단어를 한 번만(예약으로 두 번 풀었을 때)
   const uniqById = arr => { const seen = new Set(); return arr.filter(x => !seen.has(x.w.id) && seen.add(x.w.id)); };
