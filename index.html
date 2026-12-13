@@ -574,7 +574,7 @@ details.setbox > .sets{padding-top:10px}
 
   // ---------- storage (localStorage only) ----------
   // 저장 형식: localStorage['vocab-days-v1'] = JSON 문자열 { days:[...] } 
-  const APP_VER = '2026.12.13-chkeys';
+  const APP_VER = '2026.12.13-noqwe';
   const LKEY = 'vocab-days-v1', BKEY = 'vocab-last-backup';
   let storageOk = true;
 
@@ -1786,7 +1786,7 @@ details.setbox > .sets{padding-top:10px}
     const qex = exb.length ? `<div class="qex"><button type="button" class="ghost qexbtn" id="qexBtn" aria-expanded="${quizExOpen}">${quizExOpen ? '예문 접기' : '예문 보기'}</button><div class="qexbody" id="qexBody" ${quizExOpen ? '' : 'hidden'}>${exb.map((b, k) => `<div class="exitem"><div class="exen"><span>${exHide ? maskEx(b[0], exw.w) : esc(b[0])}</span>${TTS.ok && !exHide ? `<button class="spk" data-qexsay="${k}" aria-label="예문 듣기">${SPK}</button>` : ''}</div>${b.slice(1).map(l => `<div class="exko ${answered ? '' : 'veil'}" ${answered ? '' : 'aria-hidden="true"'}>${esc(l)}</div>`).join('')}</div>`).join('')}</div></div>` : '';
     app.innerHTML = `<section class="panel qpanel">
       ${(() => { const nt = days.find(d => d.id === it.w.dayId)?.note; return nt ? `<div class="qnote">${esc(nt)}</div>` : ''; })()}
-      <div class="qtop"><span class="num">${quiz.i + 1} / ${total}</span><span class="sub">${quiz.chunk ? `구간 ${quiz.chunk.ci + 1}/${quiz.chunk.parts.length} · ${quiz.chunk.round}회째` : esc(it.w.day)}${(it.again || it.w.booked) && answered ? ' · <span class="againtag">예약한 문제</span>' : ''}</span><span class="grow"></span><button type="button" class="qchk qbook" id="qBook" aria-pressed="${!!(it.bookCopy || it.bookTo)}" title="이 단어를 뒤쪽 무작위 위치(구간 테스트면 뒤 구간)에 한 번 더 내기 (단축키 Shift+1 또는 Q)">↻ 예약</button><button type="button" class="qchk" data-chk="${it.w.id}" aria-pressed="${isChecked(it.w.id)}" title="이 단어 체크(숙지)"><span class="box">${CHK}</span>체크</button><button type="button" class="qchk qstar" data-star="${it.w.id}" aria-pressed="${isFocus(it.w.id)}" title="이 단어 집중"><span class="box">${STAR}</span>집중</button><button class="ghost" id="quit">그만하기</button></div>
+      <div class="qtop"><span class="num">${quiz.i + 1} / ${total}</span><span class="sub">${quiz.chunk ? `구간 ${quiz.chunk.ci + 1}/${quiz.chunk.parts.length} · ${quiz.chunk.round}회째` : esc(it.w.day)}${(it.again || it.w.booked) && answered ? ' · <span class="againtag">예약한 문제</span>' : ''}</span><span class="grow"></span><button type="button" class="qchk qbook" id="qBook" aria-pressed="${!!(it.bookCopy || it.bookTo)}" title="이 단어를 뒤쪽 무작위 위치(구간 테스트면 뒤 구간)에 한 번 더 내기 (단축키 Shift+1)">↻ 예약</button><button type="button" class="qchk" data-chk="${it.w.id}" aria-pressed="${isChecked(it.w.id)}" title="이 단어 체크(숙지)"><span class="box">${CHK}</span>체크</button><button type="button" class="qchk qstar" data-star="${it.w.id}" aria-pressed="${isFocus(it.w.id)}" title="이 단어 집중"><span class="box">${STAR}</span>집중</button><button class="ghost" id="quit">그만하기</button></div>
       <div class="bar"><i style="width:${(quiz.i + (answered ? 1 : 0)) / total * 100}%"></i></div>
       <div class="prompt"><span class="q ${it.dir === 'ko' ? 'ko' : ''}">${(() => { const tm = ((it.w.tw || '').match(/^\s*([◆◇])/) || [])[1]; const mk = tm ? tm + ' ' : ''; return hideQ ? mk + '· · ·' : esc(it.dir === 'ko' ? mk + q : it.w.tw || q); })()}</span>${TTS.ok ? `<button class="spk" id="qSay" aria-label="문제 듣기" title="듣기">${SPK}</button>` : ''}</div>${qex}
       ${body}${fb}
@@ -1875,14 +1875,12 @@ details.setbox > .sets{padding-top:10px}
   }
 
   document.addEventListener('keydown', e => {
-    // 테스트 단축키: Q 예약 · W 체크 · E 집중 (한/영 상관없이 자판 위치로 판단)
-    // 입력칸에 글을 쓰는 중이면 글자가 들어가야 하므로 Alt(⌥)+Q/W/E 로만 동작
+    // 테스트 단축키: Shift+1 예약 · Shift+2 체크 · Shift+3 집중 (자판 위치로 판단)
     if (view === 'quiz' && quiz && !e.ctrlKey && !e.metaKey && !e.repeat) {
       const typing = e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
       // Shift+1·2·3 = 예약·체크·집중: 입력 중에도 바로 동작(! @ # 는 답에 쓸 일이 없으므로). 보기 선택은 Shift 없는 1~6이라 겹치지 않음
       const shiftSel = e.shiftKey && !e.altKey ? { Digit1: '#qBook', Digit2: '.qtop [data-chk]', Digit3: '.qtop [data-star]' }[e.code] : null;
-      const qweSel = !e.shiftKey ? { KeyQ: '#qBook', KeyW: '.qtop [data-chk]', KeyE: '.qtop [data-star]' }[e.code] : null;
-      const sel = shiftSel || (qweSel && (e.altKey || !typing) ? qweSel : null);
+      const sel = shiftSel;
       if (sel && !(e.target && e.target.id === 'qsInput')) {
         const b = app.querySelector(sel); if (b) { e.preventDefault(); b.click(); return; }
       }
