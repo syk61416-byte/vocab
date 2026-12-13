@@ -172,8 +172,8 @@ textarea.grow{min-height:0;resize:none;overflow:hidden;font-family:var(--f-ui);l
 /* quiz */
 .qtop{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .againtag{color:var(--accent);font-weight:600}
+@media (hover:none){.hk{display:none}}
 .bkpanel{margin-top:16px}
-#chNext:focus{outline:2px solid var(--accent);outline-offset:2px}
 .bkrank{width:1.6em;text-align:right;color:var(--muted);flex:none}
 .bkn{color:var(--accent)}
 .bkdel{margin-left:6px;width:24px;height:24px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--muted);font-size:15px;line-height:1;cursor:pointer;vertical-align:middle}
@@ -539,9 +539,9 @@ details.setbox > .sets{padding-top:10px}
   let editSnap = null;              // 리스트 편집 시작 시점의 단어 배열(취소용)
   function exitSelect() { selecting = false; picked.clear(); ordering = false; editSnap = null; }
   const GRIP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14"/></svg>';
-  const setup = { sel: new Set(), dir: 'en', type: 'mc', count: 'all', nopt: '4', from: 'all', pick: 'rand', chunk: '0' };
+  const setup = { sel: new Set(), dir: 'en', type: 'mc', count: 'all', nopt: '4', from: 'all', pick: 'rand', chunk: '0', chunkmix: 'seq' };
   // 테스트 설정(범위 제외)은 다음에도 유지
-  try { const o = JSON.parse(localStorage.getItem('vocab-setup') || '{}'); ['dir', 'type', 'count', 'nopt', 'from', 'pick', 'chunk'].forEach(k => { if (typeof o[k] === 'string') setup[k] = o[k]; }); } catch (e) {}
+  try { const o = JSON.parse(localStorage.getItem('vocab-setup') || '{}'); ['dir', 'type', 'count', 'nopt', 'from', 'pick', 'chunk', 'chunkmix'].forEach(k => { if (typeof o[k] === 'string') setup[k] = o[k]; }); } catch (e) {}
   const saveSetup = () => { try { const { sel, ...rest } = setup; localStorage.setItem('vocab-setup', JSON.stringify(rest)); } catch (e) {} };
   let quiz = null;
 
@@ -574,7 +574,7 @@ details.setbox > .sets{padding-top:10px}
 
   // ---------- storage (localStorage only) ----------
   // 저장 형식: localStorage['vocab-days-v1'] = JSON 문자열 { days:[...] } 
-  const APP_VER = '2026.12.12-bksp';
+  const APP_VER = '2026.12.13-chkeys';
   const LKEY = 'vocab-days-v1', BKEY = 'vocab-last-backup';
   let storageOk = true;
 
@@ -1401,6 +1401,7 @@ details.setbox > .sets{padding-top:10px}
         ${setup.type === 'mc' ? segRow('setup', 'from', '보기 출처', setup.from, [['all', '모든 목록'], ['day', '같은 목록만']]) : ''}
         ${setup.type === 'mc' ? segRow('setup', 'pick', '오답 보기', setup.pick, [['rand', '무작위'], ['similar', '헷갈리게']]) : ''}
         ${setup.type === 'recall' ? '' : segRow('setup', 'chunk', '구간 반복', setup.chunk, [['0', '끄기'], ['3', '3개'], ['5', '5개'], ['10', '10개'], ['20', '20개']])}
+        ${setup.type !== 'recall' && +setup.chunk ? segRow('setup', 'chunkmix', '구간 섞기', setup.chunkmix, [['seq', '순서대로'], ['parts', '구간 순서만'], ['words', '단어까지']]) : ''}
         ${setup.type === 'recall' || +setup.chunk ? '' : segRow('setup', 'count', '문항 수', setup.count, [['all', '전체'], ['10', '10'], ['20', '20'], ['30', '30']])}
       </div>
       ${setup.type === 'mc' && setup.pick === 'similar' ? '<div class="hint">오답 보기를 정답과 철자가 비슷한 단어(affect·effect 등)나 뜻이 겹치는 단어 위주로 골라요.</div>' : ''}
@@ -1541,8 +1542,8 @@ details.setbox > .sets{padding-top:10px}
   function keySim(a, b) {
     if (a === b) return 1;
     const [sh, lo] = a.length <= b.length ? [a, b] : [b, a];
-    if (sh.length >= 2 && ((lo.startsWith(sh) && sh.length / lo.length >= 0.5) || (sh.length / lo.length >= 0.75 && lo.includes(sh)))) return 0.8;
-    if (sh.length <= 2) return 0;   // 두 글자 이하는 같거나 앞부분이 같을 때만(예: 일시 ≠ 동일시)
+    if (sh.length <= 2) return 0;   // 두 글자 이하는 완전히 같을 때만(예: 유인 ≠ 유인물, 일시 ≠ 동일시)
+    if (sh.length / lo.length >= 0.75 && lo.includes(sh)) return 0.8;   // 두 글자 이하는 같거나 앞부분이 같을 때만(예: 일시 ≠ 동일시)
     return dice(a, b);
   }
   function similarWords(w, n) {
@@ -1562,6 +1563,11 @@ details.setbox > .sets{padding-top:10px}
       for (const o of eng) { if (out.length >= n) break; if (taken.has(o.c.k)) continue; taken.add(o.c.k); out.push({ x: o.c.x, by: 'w' }); }
     }
     return out;
+  }
+  function simBoxHTML(sims, withSpell) {
+    if (!sims.length) return '';
+    const head = withSpell ? `비슷한 단어 <span class="simkey"><i class="by m">뜻</i> 뜻이 비슷 · <i class="by w">철자</i> 철자가 비슷</span>` : '뜻이 같거나 비슷한 단어';
+    return `<div class="simbox"><span class="simh">${head}</span><div class="simlist">${sims.map(({ x, by }) => `<div class="simrow" title="${esc(bare(x.w))} - ${esc(x.m)}">${withSpell ? `<i class="by ${by}">${by === 'm' ? '뜻' : '철자'}</i>` : ''}<span class="sw">${esc(x.w)}</span><span class="sm">${esc(x.m)}</span></div>`).join('')}</div></div>`;
   }
   const wordSim = (x, y) => Math.max(engSim(bare(x.w), bare(y.w)), korSim(x.m, y.m) * 0.9);
 
@@ -1588,8 +1594,18 @@ details.setbox > .sets{padding-top:10px}
             const sc = new Map(cands.map(x => [x, wordSim(w, x) + Math.random() * 0.08]));
             cands = cands.filter(x => x.id !== w.id).sort((a, b) => sc.get(b) - sc.get(a));
           }
-          // 뜻→단어 문제에서 뜻이 똑같은 단어(predict·foresee 등)는 정답이 둘이 되므로 오답 보기에서 뺀다
-          for (const x of cands) { if (key === 'w' && norm(x.m) === norm(w.m)) continue; const k = norm(x[key]); if (!seen.has(k)) { seen.add(k); distract.push(x); } if (distract.length >= nDistract) break; }
+          // 정답이 둘이 되는 보기는 뺀다(양방향 모두):
+          //  - 같은 영단어(다른 목록에 중복으로 들어 있는 경우)
+          //  - 뜻이 하나라도 겹치는 단어 (예: entice '유인하다, 유혹하다' ↔ lure '유혹하다, 유인하다', predict ↔ foresee)
+          const mySenses = senseSet(w.m), myWord = norm(bare(w.w));
+          const take = list => { for (const x of list) {
+            if (distract.length >= nDistract) break;
+            if (x.id === w.id || norm(bare(x.w)) === myWord) continue;
+            if ([...senseSet(x.m)].some(k => mySenses.has(k))) continue;
+            const k = norm(x[key]); if (!seen.has(k)) { seen.add(k); distract.push(x); }
+          } };
+          take(cands);
+          if (distract.length < nDistract && src !== all) take(shuffle(all));   // 같은 Day 안에서 모자라면 전체에서 채움
           // 보기마다 원래 단어를 함께 기억(오답을 골랐을 때 그 보기의 짝을 보여주려고)
           const pairs = shuffle([w, ...distract]);
           options = pairs.map(x => key === 'w' ? bare(x.w) : x[key]);
@@ -1603,14 +1619,19 @@ details.setbox > .sets{padding-top:10px}
   }
   // 구간 반복 테스트: 입력 순서대로 N개씩 끊고, 한 구간을 [다음 구간]을 누를 때까지 반복(매번 문제 순서·보기는 새로)
   function startChunkQuiz(pool) {
-    const N = +setup.chunk, parts = [];
-    for (let k = 0; k < pool.length; k += N) parts.push(pool.slice(k, k + N));
+    // 구간 섞기: seq = 목록 순서대로 자름 / parts = 구간은 그대로 두고 푸는 순서만 무작위 / words = 단어 전체를 섞은 뒤 자름(구간 구성이 매번 달라짐)
+    const N = +setup.chunk, src = setup.chunkmix === 'words' ? cshuffle(pool) : pool;
+    let parts = [];
+    for (let k = 0; k < src.length; k += N) parts.push(src.slice(k, k + N));
+    if (setup.chunkmix === 'parts') parts = cshuffle(parts);
     runChunk({ parts, ci: 0, round: 1, best: [] });
   }
   function runChunk(ch, onlyWrong) {
     const words = onlyWrong || ch.parts[ch.ci];
     startQuiz(words, true, ch);
   }
+  // 뜻을 쉼표 등으로 나눠 정규화한 집합(품사 표시·괄호·~조사 무시) — 보기에서 뜻이 겹치는 단어를 거를 때 쓴다
+  const senseSet = m => new Set(String(m).split(/[,;/、]/).map(norm).filter(Boolean));
   // 품사 표시(명) 동) 형) 부) 전) 접))는 채점에서 뺀다
   const POS_RE = /(^|[\s,;/、])(명|동|형|부|전|접)\)\s*/g;
   const norm = s => bare(s).replace(POS_RE, '$1').replace(/[~～∼]\s*(을|를|에게서|에게|에서|에|의|와|과|으로|로|이|가|은|는|도)?(?=[\s가-힣])/g, '').toLowerCase().replace(/\([^)]*\)/g, '').replace(/[\s.,;:!?'"’~\-·]/g, '');
@@ -1748,7 +1769,9 @@ details.setbox > .sets{padding-top:10px}
     if (it.options) {
       // 객관식: 보기 안에 단어·뜻이 다 보이므로 결과만 한 줄로, 자리는 늘 확보
       const ri = it.options.indexOf(right) + 1;
-      fb = '';   // 객관식은 보기 색(초록/빨강)으로 정답을 보여 주므로 아래 정답 줄은 두지 않는다
+      // 객관식은 보기 색(초록/빨강)으로 정답을 보여 주므로 정답 줄은 없고, 채점 후 '뜻이 같거나 비슷한 단어'(동의어·유사어)만 보여 준다
+      //  (보기에는 뜻이 겹치는 단어를 넣지 않으므로 — 정답이 둘이 되니까 — 동의어는 여기서 따로 확인)
+      fb = answered ? simBoxHTML(similarWords(it.w, 6).filter(o => o.by === 'm').slice(0, 4), false) : '';
     } else {
       // 직접 입력: 가장 긴 '오답' 모양을 투명하게 깔아 두고 그 위에 실제 내용을 겹친다 → 높이 고정
       const ghost = `<div class="fb no ghost" aria-hidden="true"><span><b>오답</b> <span class="ans">정답: ${esc(right)}</span></span><button class="btn sm" tabindex="-1">맞은 걸로 처리</button></div>`;
@@ -1756,21 +1779,18 @@ details.setbox > .sets{padding-top:10px}
         : it.correct ? `<div class="fb ok"><b>정답</b><span class="ans">${esc(it.w.tw || it.w.w)} · ${esc(it.w.m)}</span></div>`
         : `<div class="fb no"><span><b>오답</b> <span class="ans">정답: ${esc(it.dir === 'ko' ? it.w.tw || right : right)}</span></span><button class="btn sm" id="override">맞은 걸로 처리</button></div>`;
       fb = `<div class="fbslot">${ghost}${real}</div>`;
-      if (answered) {
-        const sims = similarWords(it.w, 6);
-        if (sims.length) fb += `<div class="simbox"><span class="simh">비슷한 단어 <span class="simkey"><i class="by m">뜻</i> 뜻이 비슷 · <i class="by w">철자</i> 철자가 비슷</span></span><div class="simlist">${sims.map(({ x, by }) => `<div class="simrow" title="${esc(bare(x.w))} - ${esc(x.m)}"><i class="by ${by}">${by === 'm' ? '뜻' : '철자'}</i><span class="sw">${esc(x.w)}</span><span class="sm">${esc(x.m)}</span></div>`).join('')}</div></div>`;
-      }
+      if (answered) fb += simBoxHTML(similarWords(it.w, 6), true);
     }
     const exw = findWord(it.w.id)?.word, exb = exw && exw.ex ? exBlocks(exw.ex) : [];
     const exHide = !answered && (it.dir === 'ko' || it.dir === 'listen');
     const qex = exb.length ? `<div class="qex"><button type="button" class="ghost qexbtn" id="qexBtn" aria-expanded="${quizExOpen}">${quizExOpen ? '예문 접기' : '예문 보기'}</button><div class="qexbody" id="qexBody" ${quizExOpen ? '' : 'hidden'}>${exb.map((b, k) => `<div class="exitem"><div class="exen"><span>${exHide ? maskEx(b[0], exw.w) : esc(b[0])}</span>${TTS.ok && !exHide ? `<button class="spk" data-qexsay="${k}" aria-label="예문 듣기">${SPK}</button>` : ''}</div>${b.slice(1).map(l => `<div class="exko ${answered ? '' : 'veil'}" ${answered ? '' : 'aria-hidden="true"'}>${esc(l)}</div>`).join('')}</div>`).join('')}</div></div>` : '';
     app.innerHTML = `<section class="panel qpanel">
       ${(() => { const nt = days.find(d => d.id === it.w.dayId)?.note; return nt ? `<div class="qnote">${esc(nt)}</div>` : ''; })()}
-      <div class="qtop"><span class="num">${quiz.i + 1} / ${total}</span><span class="sub">${quiz.chunk ? `구간 ${quiz.chunk.ci + 1}/${quiz.chunk.parts.length} · ${quiz.chunk.round}회째` : esc(it.w.day)}${(it.again || it.w.booked) && answered ? ' · <span class="againtag">예약한 문제</span>' : ''}</span><span class="grow"></span><button type="button" class="qchk qbook" id="qBook" aria-pressed="${!!(it.bookCopy || it.bookTo)}" title="이 단어를 뒤쪽 무작위 위치(구간 테스트면 뒤 구간)에 한 번 더 내기">↻ 예약</button><button type="button" class="qchk" data-chk="${it.w.id}" aria-pressed="${isChecked(it.w.id)}" title="이 단어 체크(숙지)"><span class="box">${CHK}</span>체크</button><button type="button" class="qchk qstar" data-star="${it.w.id}" aria-pressed="${isFocus(it.w.id)}" title="이 단어 집중"><span class="box">${STAR}</span>집중</button><button class="ghost" id="quit">그만하기</button></div>
+      <div class="qtop"><span class="num">${quiz.i + 1} / ${total}</span><span class="sub">${quiz.chunk ? `구간 ${quiz.chunk.ci + 1}/${quiz.chunk.parts.length} · ${quiz.chunk.round}회째` : esc(it.w.day)}${(it.again || it.w.booked) && answered ? ' · <span class="againtag">예약한 문제</span>' : ''}</span><span class="grow"></span><button type="button" class="qchk qbook" id="qBook" aria-pressed="${!!(it.bookCopy || it.bookTo)}" title="이 단어를 뒤쪽 무작위 위치(구간 테스트면 뒤 구간)에 한 번 더 내기 (단축키 Shift+1 또는 Q)">↻ 예약</button><button type="button" class="qchk" data-chk="${it.w.id}" aria-pressed="${isChecked(it.w.id)}" title="이 단어 체크(숙지)"><span class="box">${CHK}</span>체크</button><button type="button" class="qchk qstar" data-star="${it.w.id}" aria-pressed="${isFocus(it.w.id)}" title="이 단어 집중"><span class="box">${STAR}</span>집중</button><button class="ghost" id="quit">그만하기</button></div>
       <div class="bar"><i style="width:${(quiz.i + (answered ? 1 : 0)) / total * 100}%"></i></div>
       <div class="prompt"><span class="q ${it.dir === 'ko' ? 'ko' : ''}">${(() => { const tm = ((it.w.tw || '').match(/^\s*([◆◇])/) || [])[1]; const mk = tm ? tm + ' ' : ''; return hideQ ? mk + '· · ·' : esc(it.dir === 'ko' ? mk + q : it.w.tw || q); })()}</span>${TTS.ok ? `<button class="spk" id="qSay" aria-label="문제 듣기" title="듣기">${SPK}</button>` : ''}</div>${qex}
       ${body}${fb}
-      <div class="qfoot"><button class="btn" id="prev" type="button" ${quiz.i > 0 ? '' : 'disabled'}>이전</button><span class="hint">${reviewing ? '<span class="qback">이미 푼 문제예요</span>' : `${it.options ? `숫자키 1–${it.options.length}로 선택, ` : ''}Enter로 다음`}</span><button class="btn primary" id="next" ${answered ? '' : 'hidden'}>${quiz.i < total - 1 ? '다음' : '결과 보기'}</button></div>
+      <div class="qfoot"><button class="btn" id="prev" type="button" ${quiz.i > 0 ? '' : 'disabled'}>이전</button><span class="hint">${reviewing ? '<span class="qback">이미 푼 문제예요</span>' : `${it.options ? `숫자키 1–${it.options.length}로 선택, ` : ''}Enter로 다음<span class="hk"> · Shift+1 예약 · Shift+2 체크 · Shift+3 집중</span>`}</span><button class="btn primary" id="next" ${answered ? '' : 'hidden'}>${quiz.i < total - 1 ? '다음' : '결과 보기'}</button></div>
     </section>`;
     app.querySelectorAll('[data-o]').forEach(b => b.onclick = () => answer(it.options[+b.dataset.o]));
     if ($('#tf')) { $('#tf').onsubmit = e => { e.preventDefault(); const v = $('#ta').value.trim(); if (v) answer(v); }; if (!answered) $('#ta').focus({ preventScroll: true }); }
@@ -1827,8 +1847,9 @@ details.setbox > .sets{padding-top:10px}
     $('#chNext').onclick = () => { if (last) { quiz.chunk = null; view = 'setup'; render(); return; } ch.ci++; ch.round = 1; runChunk(ch); };
     $('#chPrev') && ($('#chPrev').onclick = () => { ch.ci--; ch.round = 1; runChunk(ch); });
     bindBookRank();
-    // 구간이 끝나면 '다음 구간'(마지막이면 '끝내기')에 포커스 → 엔터/스페이스로 바로 넘어간다
-    $('#chNext').focus({ preventScroll: true });
+    // 구간 결과 화면은 포커스를 두지 않는다: Enter·Space = 다음 구간(마지막이면 끝내기), Backspace = 이 구간 다시 (키 처리는 아래 keydown에서)
+    app.querySelectorAll('button').forEach(b => b.addEventListener('mousedown', e => e.preventDefault()));
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   }
   function renderResult() {
     const items = quiz.items, ok = items.filter(x => x.correct).length, wrong = uniqById(items.filter(x => x.correct === false));
@@ -1854,9 +1875,22 @@ details.setbox > .sets{padding-top:10px}
   }
 
   document.addEventListener('keydown', e => {
+    // 테스트 단축키: Q 예약 · W 체크 · E 집중 (한/영 상관없이 자판 위치로 판단)
+    // 입력칸에 글을 쓰는 중이면 글자가 들어가야 하므로 Alt(⌥)+Q/W/E 로만 동작
+    if (view === 'quiz' && quiz && !e.ctrlKey && !e.metaKey && !e.repeat) {
+      const typing = e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+      // Shift+1·2·3 = 예약·체크·집중: 입력 중에도 바로 동작(! @ # 는 답에 쓸 일이 없으므로). 보기 선택은 Shift 없는 1~6이라 겹치지 않음
+      const shiftSel = e.shiftKey && !e.altKey ? { Digit1: '#qBook', Digit2: '.qtop [data-chk]', Digit3: '.qtop [data-star]' }[e.code] : null;
+      const qweSel = !e.shiftKey ? { KeyQ: '#qBook', KeyW: '.qtop [data-chk]', KeyE: '.qtop [data-star]' }[e.code] : null;
+      const sel = shiftSel || (qweSel && (e.altKey || !typing) ? qweSel : null);
+      if (sel && !(e.target && e.target.id === 'qsInput')) {
+        const b = app.querySelector(sel); if (b) { e.preventDefault(); b.click(); return; }
+      }
+    }
     if (e.target && (e.target.id === 'qsInput' || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) return;
     // 구간 결과 화면: 백스페이스 = 이 구간 다시
     if (e.key === 'Backspace' && view === 'chunkres' && $('#chAgain')) { e.preventDefault(); $('#chAgain').click(); return; }
+    if ((e.key === 'Enter' || e.key === ' ') && view === 'chunkres' && !e.repeat && $('#chNext')) { e.preventDefault(); $('#chNext').click(); return; }
     if (e.key !== 'Enter' && e.key !== ' ') return;
     // 버튼에 포커스가 있으면 그 버튼이 Enter를 처리하게 둔다(이전·체크 버튼 등)
     if (view === 'quiz' && quiz.items[quiz.i].answer !== null && document.activeElement?.tagName !== 'BUTTON') { e.preventDefault(); next(); }
