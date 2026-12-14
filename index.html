@@ -574,7 +574,7 @@ details.setbox > .sets{padding-top:10px}
 
   // ---------- storage (localStorage only) ----------
   // 저장 형식: localStorage['vocab-days-v1'] = JSON 문자열 { days:[...] } 
-  const APP_VER = '2026.12.13-noqwe';
+  const APP_VER = '2026.12.14-bookpart';
   const LKEY = 'vocab-days-v1', BKEY = 'vocab-last-backup';
   let storageOk = true;
 
@@ -1624,7 +1624,7 @@ details.setbox > .sets{padding-top:10px}
     let parts = [];
     for (let k = 0; k < src.length; k += N) parts.push(src.slice(k, k + N));
     if (setup.chunkmix === 'parts') parts = cshuffle(parts);
-    runChunk({ parts, ci: 0, round: 1, best: [] });
+    runChunk({ parts, ci: 0, round: 1, best: [], N });
   }
   function runChunk(ch, onlyWrong) {
     const words = onlyWrong || ch.parts[ch.ci];
@@ -1654,19 +1654,28 @@ details.setbox > .sets{padding-top:10px}
   // 예약: 지금 문제의 복사본을 남은 문제들 사이 무작위 위치(바로 다음 문제는 피함)에 끼워 넣는다. 다시 누르면 취소
   function toggleBook(it) {
     const items = quiz.items, ch = quiz.chunk;
-    // 구간 테스트: 지금 구간이 아니라 뒤쪽 구간 중 하나(무작위)의 무작위 위치에 넣는다
-    if (it.bookTo) { const p = ch && ch.parts[it.bookTo.j]; if (p && it.bookTo.j > ch.ci) { const k = p.indexOf(it.bookTo.obj); if (k >= 0) p.splice(k, 1); } it.bookTo = null; bumpBook(it.w.id, -1); return false; }
-    if (ch && ch.ci < ch.parts.length - 1 && !it.bookCopy) {
-      const j = ch.ci + 1 + randInt(ch.parts.length - ch.ci - 1), p = ch.parts[j];
+    // 구간 테스트: 기존 구간은 크기를 그대로 두고, 맨 뒤의 '예약 구간'에 모은다.
+    // 예약 구간도 구간 크기(N개)가 차면 새 예약 구간을 하나 더 만든다(구간 수가 늘어남)
+    if (it.bookTo) {
+      const part = it.bookTo.part, j = ch ? ch.parts.indexOf(part) : -1;
+      if (j > ch.ci && !it.bookTo.dup) { const k = part.indexOf(it.bookTo.obj); if (k >= 0) part.splice(k, 1); if (!part.length) ch.parts.splice(j, 1); }
+      it.bookTo = null; bumpBook(it.w.id, -1); return false;
+    }
+    if (ch && !it.bookCopy) {
+      const N = ch.N || 3, last = ch.parts[ch.parts.length - 1];
+      // 이미 뒤쪽 예약 구간에 들어 있는 단어면(같은 구간을 반복하며 또 누른 경우) 중복으로 넣지 않는다
+      for (const p of ch.parts.slice(ch.ci + 1)) { const o = p.isBook && p.find(x => x.id === it.w.id); if (o) { it.bookTo = { part: p, obj: o, dup: true }; bumpBook(it.w.id, 1); return `이미 예약 구간(${ch.parts.indexOf(p) + 1}구간)에 있어요`; } }
+      let part = last && last.isBook && ch.parts.length - 1 > ch.ci && last.length < N ? last : null;
+      if (!part) { part = []; part.isBook = true; ch.parts.push(part); }
       const obj = { ...it.w, w: it.w.tw || it.w.w, booked: true }; delete obj.tw;
-      p.splice(randInt(p.length + 1), 0, obj); it.bookTo = { j, obj }; bumpBook(it.w.id, 1);
-      return `${j + 1}구간에서 다시 나와요`;
+      part.push(obj); it.bookTo = { part, obj }; bumpBook(it.w.id, 1);
+      return `예약 구간(${ch.parts.indexOf(part) + 1}구간)에 넣었어요 · ${part.length}/${N}`;
     }
     if (it.bookCopy) { const k = items.indexOf(it.bookCopy); if (k > quiz.i) items.splice(k, 1); it.bookCopy = null; bumpBook(it.w.id, -1); return false; }
     const c = { ...it, answer: null, correct: null, again: true, bookCopy: null, bookTo: null };
     if (it.options) { const ord = cshuffle(it.options.map((_, k) => k)); c.options = ord.map(k => it.options[k]); if (it.optSrc) c.optSrc = ord.map(k => it.optSrc[k]); }
     const lo = Math.min(quiz.i + 2, items.length), pos = lo + randInt(items.length - lo + 1);
-    items.splice(pos, 0, c); it.bookCopy = c; bumpBook(it.w.id, 1); return ch ? '마지막 구간이라 이 구간 뒤쪽에서 다시 나와요' : '이 단어를 뒤에서 한 번 더 낼게요';
+    items.splice(pos, 0, c); it.bookCopy = c; bumpBook(it.w.id, 1); return '이 단어를 뒤에서 한 번 더 낼게요';
   }
   // 예약 누른 횟수(누적)는 단어 자체에 bk로 저장 → 백업 파일에도 남는다
   function bumpBook(id, d) {
@@ -1786,7 +1795,7 @@ details.setbox > .sets{padding-top:10px}
     const qex = exb.length ? `<div class="qex"><button type="button" class="ghost qexbtn" id="qexBtn" aria-expanded="${quizExOpen}">${quizExOpen ? '예문 접기' : '예문 보기'}</button><div class="qexbody" id="qexBody" ${quizExOpen ? '' : 'hidden'}>${exb.map((b, k) => `<div class="exitem"><div class="exen"><span>${exHide ? maskEx(b[0], exw.w) : esc(b[0])}</span>${TTS.ok && !exHide ? `<button class="spk" data-qexsay="${k}" aria-label="예문 듣기">${SPK}</button>` : ''}</div>${b.slice(1).map(l => `<div class="exko ${answered ? '' : 'veil'}" ${answered ? '' : 'aria-hidden="true"'}>${esc(l)}</div>`).join('')}</div>`).join('')}</div></div>` : '';
     app.innerHTML = `<section class="panel qpanel">
       ${(() => { const nt = days.find(d => d.id === it.w.dayId)?.note; return nt ? `<div class="qnote">${esc(nt)}</div>` : ''; })()}
-      <div class="qtop"><span class="num">${quiz.i + 1} / ${total}</span><span class="sub">${quiz.chunk ? `구간 ${quiz.chunk.ci + 1}/${quiz.chunk.parts.length} · ${quiz.chunk.round}회째` : esc(it.w.day)}${(it.again || it.w.booked) && answered ? ' · <span class="againtag">예약한 문제</span>' : ''}</span><span class="grow"></span><button type="button" class="qchk qbook" id="qBook" aria-pressed="${!!(it.bookCopy || it.bookTo)}" title="이 단어를 뒤쪽 무작위 위치(구간 테스트면 뒤 구간)에 한 번 더 내기 (단축키 Shift+1)">↻ 예약</button><button type="button" class="qchk" data-chk="${it.w.id}" aria-pressed="${isChecked(it.w.id)}" title="이 단어 체크(숙지)"><span class="box">${CHK}</span>체크</button><button type="button" class="qchk qstar" data-star="${it.w.id}" aria-pressed="${isFocus(it.w.id)}" title="이 단어 집중"><span class="box">${STAR}</span>집중</button><button class="ghost" id="quit">그만하기</button></div>
+      <div class="qtop"><span class="num">${quiz.i + 1} / ${total}</span><span class="sub">${quiz.chunk ? `구간 ${quiz.chunk.ci + 1}/${quiz.chunk.parts.length}${quiz.chunk.parts[quiz.chunk.ci]?.isBook ? ' 예약' : ''} · ${quiz.chunk.round}회째` : esc(it.w.day)}${(it.again || it.w.booked) && answered ? ' · <span class="againtag">예약한 문제</span>' : ''}</span><span class="grow"></span><button type="button" class="qchk qbook" id="qBook" aria-pressed="${!!(it.bookCopy || it.bookTo)}" title="이 단어를 뒤에서 한 번 더 내기 — 구간 테스트면 맨 뒤 '예약 구간'에 모음 (단축키 Shift+1)">↻ 예약</button><button type="button" class="qchk" data-chk="${it.w.id}" aria-pressed="${isChecked(it.w.id)}" title="이 단어 체크(숙지)"><span class="box">${CHK}</span>체크</button><button type="button" class="qchk qstar" data-star="${it.w.id}" aria-pressed="${isFocus(it.w.id)}" title="이 단어 집중"><span class="box">${STAR}</span>집중</button><button class="ghost" id="quit">그만하기</button></div>
       <div class="bar"><i style="width:${(quiz.i + (answered ? 1 : 0)) / total * 100}%"></i></div>
       <div class="prompt"><span class="q ${it.dir === 'ko' ? 'ko' : ''}">${(() => { const tm = ((it.w.tw || '').match(/^\s*([◆◇])/) || [])[1]; const mk = tm ? tm + ' ' : ''; return hideQ ? mk + '· · ·' : esc(it.dir === 'ko' ? mk + q : it.w.tw || q); })()}</span>${TTS.ok ? `<button class="spk" id="qSay" aria-label="문제 듣기" title="듣기">${SPK}</button>` : ''}</div>${qex}
       ${body}${fb}
@@ -1829,7 +1838,7 @@ details.setbox > .sets{padding-top:10px}
     const ch = quiz.chunk, items = quiz.items, ok = items.filter(x => x.correct).length, wrong = uniqById(items.filter(x => x.correct === false));
     const last = ch.ci >= ch.parts.length - 1;
     app.innerHTML = `<section class="panel">
-      <div class="chunkbar"><span class="num">구간 ${ch.ci + 1} / ${ch.parts.length} · ${ch.round}회째 끝</span></div>
+      <div class="chunkbar"><span class="num">구간 ${ch.ci + 1} / ${ch.parts.length}${ch.parts[ch.ci]?.isBook ? ' (예약 구간)' : ''} · ${ch.round}회째 끝</span></div>
       <div class="score"><span class="big">${ok}</span><span class="of num">/ ${items.length}</span><span class="sub">${items.length ? Math.round(ok / items.length * 100) + '%' : ''}</span></div>
       <div class="resbtns">
         <button class="btn ${wrong.length ? '' : 'primary'}" id="chAgain">이 구간 다시</button>
