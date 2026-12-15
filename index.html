@@ -574,7 +574,7 @@ details.setbox > .sets{padding-top:10px}
 
   // ---------- storage (localStorage only) ----------
   // 저장 형식: localStorage['vocab-days-v1'] = JSON 문자열 { days:[...] } 
-  const APP_VER = '2026.12.14-bookpart';
+  const APP_VER = '2026.12.15-retry';
   const LKEY = 'vocab-days-v1', BKEY = 'vocab-last-backup';
   let storageOk = true;
 
@@ -1651,6 +1651,17 @@ details.setbox > .sets{padding-top:10px}
     it.correct = setup.type === 'mc' ? val === (it.dir === 'ko' ? it.w.w : it.w.m) : gradeTyped(it, val);
     render();
   }
+  // 이 문제 다시 풀기(채점 후 Backspace 또는 '다시 풀기' 버튼): 같은 문제를 그 자리에서 다시 낸다.
+  // 점수·틀린 단어 목록은 처음 푼 결과 기준(처음에 틀렸으면 다시 맞혀도 틀린 것으로 남는다)
+  function retryItem() {
+    const it = quiz.items[quiz.i]; if (!it || it.answer === null) return;
+    if (it.first === undefined) it.first = it.correct;
+    it.answer = null; it.correct = null;
+    if (it.options) { const ord = cshuffle(it.options.map((_, k) => k)); it.options = ord.map(k => it.options[k]); if (it.optSrc) it.optSrc = ord.map(k => it.optSrc[k]); }
+    render();
+  }
+  const isOk = x => x.correct === true && x.first !== false;
+  const isBad = x => x.correct === false || x.first === false;
   // 예약: 지금 문제의 복사본을 남은 문제들 사이 무작위 위치(바로 다음 문제는 피함)에 끼워 넣는다. 다시 누르면 취소
   function toggleBook(it) {
     const items = quiz.items, ch = quiz.chunk;
@@ -1795,11 +1806,11 @@ details.setbox > .sets{padding-top:10px}
     const qex = exb.length ? `<div class="qex"><button type="button" class="ghost qexbtn" id="qexBtn" aria-expanded="${quizExOpen}">${quizExOpen ? '예문 접기' : '예문 보기'}</button><div class="qexbody" id="qexBody" ${quizExOpen ? '' : 'hidden'}>${exb.map((b, k) => `<div class="exitem"><div class="exen"><span>${exHide ? maskEx(b[0], exw.w) : esc(b[0])}</span>${TTS.ok && !exHide ? `<button class="spk" data-qexsay="${k}" aria-label="예문 듣기">${SPK}</button>` : ''}</div>${b.slice(1).map(l => `<div class="exko ${answered ? '' : 'veil'}" ${answered ? '' : 'aria-hidden="true"'}>${esc(l)}</div>`).join('')}</div>`).join('')}</div></div>` : '';
     app.innerHTML = `<section class="panel qpanel">
       ${(() => { const nt = days.find(d => d.id === it.w.dayId)?.note; return nt ? `<div class="qnote">${esc(nt)}</div>` : ''; })()}
-      <div class="qtop"><span class="num">${quiz.i + 1} / ${total}</span><span class="sub">${quiz.chunk ? `구간 ${quiz.chunk.ci + 1}/${quiz.chunk.parts.length}${quiz.chunk.parts[quiz.chunk.ci]?.isBook ? ' 예약' : ''} · ${quiz.chunk.round}회째` : esc(it.w.day)}${(it.again || it.w.booked) && answered ? ' · <span class="againtag">예약한 문제</span>' : ''}</span><span class="grow"></span><button type="button" class="qchk qbook" id="qBook" aria-pressed="${!!(it.bookCopy || it.bookTo)}" title="이 단어를 뒤에서 한 번 더 내기 — 구간 테스트면 맨 뒤 '예약 구간'에 모음 (단축키 Shift+1)">↻ 예약</button><button type="button" class="qchk" data-chk="${it.w.id}" aria-pressed="${isChecked(it.w.id)}" title="이 단어 체크(숙지)"><span class="box">${CHK}</span>체크</button><button type="button" class="qchk qstar" data-star="${it.w.id}" aria-pressed="${isFocus(it.w.id)}" title="이 단어 집중"><span class="box">${STAR}</span>집중</button><button class="ghost" id="quit">그만하기</button></div>
+      <div class="qtop"><span class="num">${quiz.i + 1} / ${total}</span><span class="sub">${quiz.chunk ? `구간 ${quiz.chunk.ci + 1}/${quiz.chunk.parts.length}${quiz.chunk.parts[quiz.chunk.ci]?.isBook ? ' 예약' : ''} · ${quiz.chunk.round}회째` : esc(it.w.day)}${(it.again || it.w.booked) && answered ? ' · <span class="againtag">예약한 문제</span>' : ''}${it.first !== undefined ? ' · <span class="againtag">다시 푸는 중</span>' : ''}</span><span class="grow"></span><button type="button" class="qchk qbook" id="qBook" aria-pressed="${!!(it.bookCopy || it.bookTo)}" title="이 단어를 뒤에서 한 번 더 내기 — 구간 테스트면 맨 뒤 '예약 구간'에 모음 (단축키 Shift+1)">↻ 예약</button><button type="button" class="qchk" data-chk="${it.w.id}" aria-pressed="${isChecked(it.w.id)}" title="이 단어 체크(숙지)"><span class="box">${CHK}</span>체크</button><button type="button" class="qchk qstar" data-star="${it.w.id}" aria-pressed="${isFocus(it.w.id)}" title="이 단어 집중"><span class="box">${STAR}</span>집중</button><button class="ghost" id="quit">그만하기</button></div>
       <div class="bar"><i style="width:${(quiz.i + (answered ? 1 : 0)) / total * 100}%"></i></div>
       <div class="prompt"><span class="q ${it.dir === 'ko' ? 'ko' : ''}">${(() => { const tm = ((it.w.tw || '').match(/^\s*([◆◇])/) || [])[1]; const mk = tm ? tm + ' ' : ''; return hideQ ? mk + '· · ·' : esc(it.dir === 'ko' ? mk + q : it.w.tw || q); })()}</span>${TTS.ok ? `<button class="spk" id="qSay" aria-label="문제 듣기" title="듣기">${SPK}</button>` : ''}</div>${qex}
       ${body}${fb}
-      <div class="qfoot"><button class="btn" id="prev" type="button" ${quiz.i > 0 ? '' : 'disabled'}>이전</button><span class="hint">${reviewing ? '<span class="qback">이미 푼 문제예요</span>' : `${it.options ? `숫자키 1–${it.options.length}로 선택, ` : ''}Enter로 다음<span class="hk"> · Shift+1 예약 · Shift+2 체크 · Shift+3 집중</span>`}</span><button class="btn primary" id="next" ${answered ? '' : 'hidden'}>${quiz.i < total - 1 ? '다음' : '결과 보기'}</button></div>
+      <div class="qfoot"><button class="btn" id="prev" type="button" ${quiz.i > 0 ? '' : 'disabled'}>이전</button><span class="hint">${reviewing ? '<span class="qback">이미 푼 문제예요</span>' : `${it.options ? `숫자키 1–${it.options.length}로 선택, ` : ''}Enter로 다음<span class="hk"> · Backspace 다시 풀기 · Shift+1 예약 · Shift+2 체크 · Shift+3 집중</span>`}</span><button class="btn" id="retry" type="button" ${answered ? '' : 'hidden'} title="이 문제 다시 풀기 (Backspace)">다시 풀기</button><button class="btn primary" id="next" ${answered ? '' : 'hidden'}>${quiz.i < total - 1 ? '다음' : '결과 보기'}</button></div>
     </section>`;
     app.querySelectorAll('[data-o]').forEach(b => b.onclick = () => answer(it.options[+b.dataset.o]));
     if ($('#tf')) { $('#tf').onsubmit = e => { e.preventDefault(); const v = $('#ta').value.trim(); if (v) answer(v); }; if (!answered) $('#ta').focus({ preventScroll: true }); }
@@ -1808,7 +1819,7 @@ details.setbox > .sets{padding-top:10px}
     app.querySelectorAll('[data-qexsay]').forEach(b => b.onclick = () => sayNow(exb[+b.dataset.qexsay][0]));
     // 화면을 다시 그리지 않고 체크만 바꾼다(입력 중인 답이 지워지지 않게)
     bindChecks(app, () => { const ta = $('#ta'); if (it.options && answered) { const y = window.scrollY; renderQuiz(); window.scrollTo(0, y); return; } if (ta && !ta.disabled) ta.focus({ preventScroll: true }); else if (answered) $('#next').focus({ preventScroll: true }); });
-    $('#override') && ($('#override').onclick = () => { it.correct = true; render(); });
+    $('#override') && ($('#override').onclick = () => { it.correct = true; delete it.first; render(); });
     // 예약: 화면을 다시 그리지 않고(입력 중인 답 유지) 문제 수와 버튼 상태만 바꾼다
     $('#qBook').onclick = () => {
       const on = toggleBook(it), b = $('#qBook');
@@ -1825,6 +1836,7 @@ details.setbox > .sets{padding-top:10px}
     $('#prev').onclick = () => { if (quiz.i > 0) { quiz.i--; render(); } };
     if (answered) $('#next').focus({ preventScroll: true });
     $('#next').onclick = next;
+    $('#retry').onclick = retryItem;
   }
   document.addEventListener('keydown', e => {
     if (view !== 'quiz' || !quiz) return;
@@ -1835,7 +1847,7 @@ details.setbox > .sets{padding-top:10px}
   });
 
   function renderChunkResult() {
-    const ch = quiz.chunk, items = quiz.items, ok = items.filter(x => x.correct).length, wrong = uniqById(items.filter(x => x.correct === false));
+    const ch = quiz.chunk, items = quiz.items, ok = items.filter(isOk).length, wrong = uniqById(items.filter(isBad));
     const last = ch.ci >= ch.parts.length - 1;
     app.innerHTML = `<section class="panel">
       <div class="chunkbar"><span class="num">구간 ${ch.ci + 1} / ${ch.parts.length}${ch.parts[ch.ci]?.isBook ? ' (예약 구간)' : ''} · ${ch.round}회째 끝</span></div>
@@ -1848,7 +1860,7 @@ details.setbox > .sets{padding-top:10px}
       </div>
       <div class="hint kbdhint">Enter·Space ${last ? '끝내기' : '다음 구간'} · Backspace 이 구간 다시</div>
       ${last ? bookRankHTML(quizScope()) : ''}
-      <div class="field"><span class="label">이 구간 단어</span><div class="list wronglist">${ch.parts[ch.ci].map(w => { const x = items.find(i => i.w.id === w.id); const tag = x ? (x.correct ? '<span class="sub tag" style="color:var(--ok)">O</span>' : x.correct === false ? '<span class="sub tag" style="color:var(--bad)">X</span>' : '<span class="sub tag">-</span>') : '<span class="sub tag">-</span>'; return `<div class="row">${marks(w.id, w.w)}<span class="w">${esc(w.w)}</span><span class="m">${esc(w.m)}</span>${tag}</div>`; }).join('')}</div></div>
+      <div class="field"><span class="label">이 구간 단어</span><div class="list wronglist">${ch.parts[ch.ci].map(w => { const x = items.find(i => i.w.id === w.id); const tag = x ? (isOk(x) ? '<span class="sub tag" style="color:var(--ok)">O</span>' : isBad(x) ? '<span class="sub tag" style="color:var(--bad)">X</span>' : '<span class="sub tag">-</span>') : '<span class="sub tag">-</span>'; return `<div class="row">${marks(w.id, w.w)}<span class="w">${esc(w.w)}</span><span class="m">${esc(w.m)}</span>${tag}</div>`; }).join('')}</div></div>
     </section>`;
     bindChecks(app);
     $('#chAgain').onclick = () => { ch.round++; runChunk(ch); };
@@ -1861,7 +1873,7 @@ details.setbox > .sets{padding-top:10px}
     if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   }
   function renderResult() {
-    const items = quiz.items, ok = items.filter(x => x.correct).length, wrong = uniqById(items.filter(x => x.correct === false));
+    const items = quiz.items, ok = items.filter(isOk).length, wrong = uniqById(items.filter(isBad));
     app.innerHTML = `<section class="panel">
       <div class="score"><span class="big">${ok}</span><span class="of num">/ ${items.length}</span><span class="sub">${items.length ? Math.round(ok / items.length * 100) + '%' : ''}</span></div>
       <div class="resbtns">
@@ -1898,6 +1910,8 @@ details.setbox > .sets{padding-top:10px}
     // 구간 결과 화면: 백스페이스 = 이 구간 다시
     if (e.key === 'Backspace' && view === 'chunkres' && $('#chAgain')) { e.preventDefault(); $('#chAgain').click(); return; }
     if ((e.key === 'Enter' || e.key === ' ') && view === 'chunkres' && !e.repeat && $('#chNext')) { e.preventDefault(); $('#chNext').click(); return; }
+    // 문제 채점 후: 백스페이스 = 이 문제 다시 풀기
+    if (e.key === 'Backspace' && !e.repeat && view === 'quiz' && quiz && quiz.items[quiz.i]?.answer !== null) { e.preventDefault(); retryItem(); return; }
     if (e.key !== 'Enter' && e.key !== ' ') return;
     // 버튼에 포커스가 있으면 그 버튼이 Enter를 처리하게 둔다(이전·체크 버튼 등)
     if (view === 'quiz' && quiz.items[quiz.i].answer !== null && document.activeElement?.tagName !== 'BUTTON') { e.preventDefault(); next(); }
